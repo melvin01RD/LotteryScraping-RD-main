@@ -2,7 +2,7 @@ import 'dotenv/config';
 import axios from 'axios';
 import { load } from 'cheerio';
 
-const FLASK_URL = process.env.FLASK_URL || 'http://localhost:5000';
+const FLASK_URL = (process.env.FLASK_URL || (process.env.VERCEL ? '' : 'http://127.0.0.1:5000')).replace(/\/+$/, '');
 
 // Base del sitio agregador (misma fuente que usa Flask)
 const AGGREGATOR_BASE = 'https://loteriasdominicanas.com';
@@ -27,9 +27,6 @@ const fromFlask = async (searchName) => {
         `${FLASK_URL}/search?name=${encodeURIComponent(searchName)}`,
         { timeout: 5000 }
     );
-    if (!response.data || response.data.length === 0) {
-        throw new Error(`Flask devolvió respuesta vacía para: ${searchName}`);
-    }
     return response.data;
 };
 
@@ -81,37 +78,17 @@ const scrapeFromAggregator = async (path, lotteryName, lotteryId) => {
 // ========================
 
 export const getLeidsa = async () => {
-    try {
-        return await fromFlask('leidsa');
-    } catch (err) {
-        console.warn(`[scrapper] Flask falló para Leidsa (${err.message}). Usando fallback.`);
-        return scrapeFromAggregator('leidsa', 'Quiniela Leidsa', 15);
-    }
+    return fromFlask('leidsa');
 };
 
 export const getNacional = async () => {
-    try {
-        return await fromFlask('nacional');
-    } catch (err) {
-        console.warn(`[scrapper] Flask falló para Nacional (${err.message}). Usando fallback.`);
-        return scrapeFromAggregator('loteria-nacional/quiniela', 'Lotería Nacional', 13);
-    }
+    return fromFlask('nacional');
 };
 
 export const getLoteka = async () => {
-    try {
-        return await fromFlask('loteka');
-    } catch (err) {
-        console.warn(`[scrapper] Flask falló para Loteka (${err.message}). Usando fallback.`);
-        return scrapeFromAggregator('loteka', 'Quiniela Loteka', 12);
-    }
+    return fromFlask('loteka');
 };
 
 export const getLaSuerte = async () => {
-    try {
-        return await fromFlask('la suerte');
-    } catch (err) {
-        console.warn(`[scrapper] Flask falló para La Suerte (${err.message}). Usando fallback.`);
-        return scrapeFromAggregator('la-suerte-dominicana', 'La Suerte 18:00', 10);
-    }
+    return fromFlask('la suerte');
 };

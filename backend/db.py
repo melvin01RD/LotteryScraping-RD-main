@@ -9,6 +9,8 @@ import psycopg2
 import psycopg2.extras
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
+from result_scope import ACTIVE_DRAWS, allowed_date, bounds, business_date
+from datetime import date
 
 load_dotenv()
 
@@ -17,7 +19,12 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 
 def get_connection():
     """Retorna una conexión a Neon PostgreSQL."""
-    return psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor)
+    return psycopg2.connect(DATABASE_URL, connect_timeout=5, cursor_factory=psycopg2.extras.RealDictCursor)
+
+
+def limit_statement_time(cursor):
+    """Limit statements for the current transaction without pooler startup options."""
+    cursor.execute("SET LOCAL statement_timeout = '5s'")
 
 
 # ============================================================
@@ -29,14 +36,18 @@ def get_results_by_date(date_str: str):
     Busca resultados por fecha. Usado por el date picker.
     Retorna lista de sorteos para esa fecha o [] si no hay.
     """
+    if not allowed_date(date.fromisoformat(date_str)):
+        return []
     with get_connection() as conn:
         with conn.cursor() as cur:
+            limit_statement_time(cur)
             cur.execute("""
                 SELECT lottery_id, draw_name, draw_date, numbers, extra, source
                 FROM lottery_results
-                WHERE draw_date = %s
+                WHERE draw_date = %s AND (lottery_id, draw_name) IN
+                    (SELECT * FROM unnest(%s::text[], %s::text[]))
                 ORDER BY lottery_id, draw_name
-            """, (date_str,))
+            """, (date_str, list(ACTIVE_DRAWS), list(ACTIVE_DRAWS.values())))
             rows = cur.fetchall()
             return [dict(r) for r in rows]
 
@@ -48,12 +59,15 @@ def get_latest_results():
     """
     with get_connection() as conn:
         with conn.cursor() as cur:
+            limit_statement_time(cur)
             cur.execute("""
                 SELECT DISTINCT ON (lottery_id, draw_name)
                     lottery_id, draw_name, draw_date, numbers, extra
                 FROM lottery_results
+                WHERE draw_date BETWEEN %s AND %s AND (lottery_id, draw_name) IN
+                    (SELECT * FROM unnest(%s::text[], %s::text[]))
                 ORDER BY lottery_id, draw_name, draw_date DESC
-            """)
+            """, (*bounds(), list(ACTIVE_DRAWS), list(ACTIVE_DRAWS.values())))
             rows = cur.fetchall()
             return [dict(r) for r in rows]
 
@@ -79,6 +93,7 @@ def save_results(results: list, source: str = 'daily_job'):
     saved = 0
     with get_connection() as conn:
         with conn.cursor() as cur:
+            limit_statement_time(cur)
             for r in results:
                 cur.execute("""
                     INSERT INTO lottery_results 
@@ -103,16 +118,18 @@ def search_number_in_results(number: int, months_back: int = 3):
     Busca si un número específico apareció en los últimos N meses.
     Usado por la feature 'Consultar Números'.
     """
-    since = datetime.now() - timedelta(days=months_back * 30)
+    since = business_date() - timedelta(days=months_back * 30)
     with get_connection() as conn:
         with conn.cursor() as cur:
+            limit_statement_time(cur)
             cur.execute("""
                 SELECT lottery_id, draw_name, draw_date, numbers
                 FROM lottery_results
-                WHERE draw_date >= %s
+                WHERE draw_date BETWEEN %s AND %s
+                  AND (lottery_id, draw_name) IN (SELECT * FROM unnest(%s::text[], %s::text[]))
                   AND numbers @> %s::jsonb
                 ORDER BY draw_date DESC
-            """, (since.date(), json.dumps([number])))
+            """, (max(since, bounds()[0]), bounds()[1], list(ACTIVE_DRAWS), list(ACTIVE_DRAWS.values()), json.dumps([number])))
             rows = cur.fetchall()
             return [dict(r) for r in rows]
 
@@ -121,10 +138,12 @@ def date_exists_in_db(date_str: str) -> bool:
     """Verifica si ya tenemos datos para una fecha específica."""
     with get_connection() as conn:
         with conn.cursor() as cur:
+            limit_statement_time(cur)
             cur.execute("""
                 SELECT 1 FROM lottery_results
-                WHERE draw_date = %s LIMIT 1
-            """, (date_str,))
+                WHERE draw_date = %s AND draw_date BETWEEN %s AND %s
+                  AND (lottery_id, draw_name) IN (SELECT * FROM unnest(%s::text[], %s::text[])) LIMIT 1
+            """, (date_str, *bounds(), list(ACTIVE_DRAWS), list(ACTIVE_DRAWS.values())))
             return cur.fetchone() is not None
 
 
@@ -144,6 +163,7 @@ def archive_and_cleanup(months_to_keep: int = 12):
 
     with get_connection() as conn:
         with conn.cursor() as cur:
+            limit_statement_time(cur)
 
             # 1. Obtener registros a archivar agrupados por mes
             cur.execute("""

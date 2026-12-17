@@ -1,537 +1,84 @@
 document.addEventListener('DOMContentLoaded', () => {
-
-  // ========================
-  // Toggle Claro / Oscuro
-  // ========================
-  const toggleButton = document.getElementById('toggleDarkMode');
-
-  function aplicarModo(modo) {
-    if (modo === 'light') {
-      document.body.classList.add('light-mode');
-      if (toggleButton) {
-        toggleButton.innerHTML = '<i class="fas fa-moon"></i>';
-        toggleButton.title = 'Modo Oscuro';
-      }
-    } else {
-      document.body.classList.remove('light-mode');
-      if (toggleButton) {
-        toggleButton.innerHTML = '<i class="fas fa-sun"></i>';
-        toggleButton.title = 'Modo Claro';
-      }
-    }
-  }
-
-  const estadoGuardado = localStorage.getItem('color-mode') || 'dark';
-  aplicarModo(estadoGuardado);
-
-  if (toggleButton) {
-    toggleButton.addEventListener('click', () => {
-      const modoActual = document.body.classList.contains('light-mode') ? 'light' : 'dark';
-      const nuevoModo = modoActual === 'light' ? 'dark' : 'light';
-      localStorage.setItem('color-mode', nuevoModo);
-      aplicarModo(nuevoModo);
-    });
-  }
-
-  // ========================
-  // Año dinámico en el footer
-  // ========================
-  const footerYear = document.getElementById('footer-year');
-  if (footerYear) footerYear.textContent = new Date().getFullYear();
-
-  // ========================
-  // Scroll suave desde el navbar
-  // ========================
-  document.querySelectorAll('.nav-scroll[data-target]').forEach(link => {
-    link.addEventListener('click', e => {
-      e.preventDefault();
-      const targetId = link.getAttribute('data-target');
-      const targetEl = document.getElementById(targetId);
-      if (targetEl) {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        const navCollapse = document.getElementById('navbarNav');
-        if (navCollapse && navCollapse.classList.contains('show')) {
-          const toggler = document.querySelector('.navbar-toggler');
-          if (toggler) toggler.click();
-        }
-      }
-    });
-  });
-
-  // ========================
-  // Enlace dinámico al Home
-  // ========================
-  const homeLink = document.getElementById('homeLink');
-  if (homeLink) {
-    const isInPages = window.location.pathname.includes('/pages/');
-    homeLink.setAttribute('href', isInPages ? '../index.html' : 'index.html');
-  }
-
-  // ========================
-  // Helpers de fecha
-  // ========================
-  const hoyISO = () => {
-    const now = new Date();
-    return [
-      now.getFullYear(),
-      String(now.getMonth() + 1).padStart(2, '0'),
-      String(now.getDate()).padStart(2, '0')
-    ].join('-');
-  };
-
-  // YYYY-MM-DD → DD/MM/YYYY para mostrar en UI
-  // También maneja formatos de fecha no-ISO (ej: "Wed, 11 Mar 2026 00:00:00 GMT")
-  const formatDrawDate = (iso) => {
-    if (!iso) return '—';
-    const parts = iso.split('-');
-    if (parts.length === 3 && parts[0].length === 4) {
-      const [y, m, d] = parts;
-      return `${d}/${m}/${y}`;
-    }
-    const date = new Date(iso);
-    if (isNaN(date.getTime())) return iso;
-    return [
-      String(date.getUTCDate()).padStart(2, '0'),
-      String(date.getUTCMonth() + 1).padStart(2, '0'),
-      date.getUTCFullYear()
-    ].join('/');
-  };
-
-  // ========================
-  // API unificada (nueva estructura Flask + Neon)
-  // Respuesta: { date, source: "db"|"scraping", results: [...] }
-  // ========================
-  const API_BASE = '';
-
-  const fetchResultados = async (isoDate) => {
-    const url = isoDate === hoyISO()
-      ? `${API_BASE}/api/results/today`
-      : `${API_BASE}/api/results/date/${isoDate}`;
-    const r = await fetch(url);
-    const body = await r.json();
-    if (!r.ok) throw body;
-    return body;
-  };
-
-  // ========================
-  // Mapeo draw_name → clave de card
-  // ========================
-  const DRAW_MAP = [
-    { key: 'nacional', kw: ['nacional'] },
-    { key: 'leidsa',   kw: ['leidsa']   },
-    { key: 'loto-mas', kw: ['loto']     },
-    { key: 'loteka',   kw: ['loteka']   },
-    { key: 'real',     kw: ['real']     },
-    { key: 'suerte',   kw: ['suerte']   },
-    { key: 'primera',  kw: ['primera']  },
+  const $ = id => document.getElementById(id);
+  const catalog = [
+    [1,'La Primera','La Primera Día','#14b8a6','card-primera'],
+    [3,'La Suerte Dominicana','La Suerte 12:30','#a855f7','card-suerte'],
+    [5,'Lotería Real','Quiniela Real','#ef4444','card-real'],
+    [7,'LoteDom','Quiniela LoteDom','#d97706'],
+    [9,'Lotería Nacional','Gana Más','#3b82f6'],[10,'La Suerte Dominicana','La Suerte 18:00','#a855f7'],
+    [12,'Loteka','Quiniela Loteka','#f97316','card-loteka'],
+    [13,'Lotería Nacional','Lotería Nacional','#3b82f6','card-nacional'],
+    [15,'Leidsa','Quiniela Leidsa','#22c55e','card-leidsa'],[16,'La Primera','Primera Noche','#14b8a6'],
+    [19,'Leidsa','Loto - Super Loto Más','#d97706','card-loto-mas']
   ];
-
-  const nameToKey = (drawName) => {
-    const lower = (drawName || '').toLowerCase();
-    return DRAW_MAP.find(m => m.kw.some(k => lower.includes(k)))?.key ?? null;
+  const grid = document.querySelector('main.main-content > .row'), picker = $('fecha-picker'), error = $('global-error');
+  const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  let minDate='2026-01-01', maxDate=()=>today()<'2026-12-31'?today():'2026-12-31';
+  const permitted=()=>maxDate()>=minDate;
+  const defaultDate=()=>permitted()?maxDate():null;
+  const shift = (date, days) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); };
+  const dateText = value => { const s = String(value || ''); const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (m) return `${m[3]}/${m[2]}/${m[1]}`; const d = new Date(s); return Number.isNaN(d.valueOf()) ? '—' : new Intl.DateTimeFormat('es-DO',{timeZone:'UTC'}).format(d); };
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className=cls; if (text != null) n.textContent=text; return n; };
+  const num = n => /^\d{1,2}$/.test(String(n)) ? String(n).padStart(2,'0') : String(n);
+  const inScope = item => {
+    if (!catalog.some(c => String(c[0]) === String(item.lottery_id) && c[2] === item.draw_name)) return false;
+    const value = String(item.draw_date || '');
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : (Number.isNaN(Date.parse(value)) ? '' : new Date(value).toISOString().slice(0,10));
+    return d >= minDate && d <= maxDate();
   };
-
-  const lotteryLabels = {
-    nacional:  'Lotería Nacional',
-    leidsa:    'Leidsa',
-    'loto-mas':'Loto – Super Loto Más',
-    loteka:    'Loteka',
-    real:      'Lotería Real',
-    suerte:    'La Suerte Dominicana',
-    primera:   'La Primera',
-  };
-
-  const ALL_KEYS = Object.keys(lotteryLabels);
-
-  // ========================
-  // Estados de los cards
-  // ========================
-  const setLoadingState = (key) => {
-    if (key === 'loto-mas') {
-      const ballsEl = document.getElementById('loto-mas-balls');
-      if (ballsEl) ballsEl.innerHTML = '<span class="loto-ball loading">…</span>';
-    } else {
-      ['primer', 'segundo', 'tercer'].forEach(premio => {
-        const el = document.getElementById(`${premio}-${key}`);
-        if (el) {
-          el.textContent = '...';
-          el.className = 'premio-numero loading';
-        }
-      });
+  let selected=defaultDate(), displayed=[], displayedDate=null, inFlight=null, serial=0;
+  const states={pending:'Pendiente',not_scheduled:'No programado',corrected:'Corregido',stale:'Desactualizado',deleted:'Retirado',unavailable:'No disponible'};
+  function mode(value) { document.body.classList.toggle('light-mode',value==='light'); if ($('toggleDarkMode')) { $('toggleDarkMode').textContent=value==='light'?'☾':'☀'; $('toggleDarkMode').setAttribute('aria-label',value==='light'?'Modo oscuro':'Modo claro'); } }
+  mode(localStorage.getItem('color-mode') || 'dark');
+  $('toggleDarkMode')?.addEventListener('click',()=>{ const v=document.body.classList.contains('light-mode')?'dark':'light'; localStorage.setItem('color-mode',v); mode(v); });
+  if ($('footer-year')) $('footer-year').textContent=new Date().getFullYear();
+  document.querySelectorAll('.nav-scroll[data-target]').forEach(a=>a.addEventListener('click',e=>{ const target=$(a.dataset.target); if(target){e.preventDefault();target.scrollIntoView({behavior:'smooth'});} }));
+  function render(results, payload={}) {
+    if (!grid) return;
+    const byId=new Map(results.map(item=>[String(item.lottery_id),item])); grid.replaceChildren();
+    for (const [id,operator,name,color,anchor] of catalog) {
+      const item=byId.get(String(id)), col=el('div','col-md-6'), card=el('article','lottery-card'), header=el('div','card-header-custom'), body=el('div','card-body-custom');
+      col.id=anchor || `card-draw-${id}`; col.dataset.drawId=String(id); header.style.setProperty('--gc1',color); header.style.setProperty('--gc2',color); header.append(el('span','card-name',operator));
+      body.append(el('h2','draw-name',name)); const state=item?.result_status || item?.status;
+      const label=states[state] || (payload.refresh_status==='stale' && item?'Desactualizado':item && Array.isArray(item.numbers) && item.numbers.length?'Disponible':'Sin información');
+      body.append(el('p','draw-status',label));
+      if(item){ body.append(el('p','fecha-badge',`Fecha del sorteo: ${dateText(item.draw_date)}${item.draw_time?` · ${item.draw_time}`:''}`)); const balls=el('div','loto-balls');
+        if(state!=='deleted' && Array.isArray(item.numbers)) item.numbers.forEach(n=>balls.append(el('span','loto-ball',num(n))));
+        if(state!=='deleted' && item.extra!=null && item.extra!=='') (Array.isArray(item.extra)?item.extra:[item.extra]).forEach(n=>balls.append(el('span','loto-ball loto-ball-extra',num(n))));
+        body.append(balls); if(item.updated_at) body.append(el('p','draw-meta',`Actualización del resultado: ${item.updated_at}`)); }
+      card.append(header,body); col.append(card); grid.append(col);
     }
-    const fechaEl = document.getElementById(`fecha-${key}`);
-    if (fechaEl) fechaEl.textContent = 'Cargando...';
-    const badgeEl = document.getElementById(`badge-${key}`);
-    if (badgeEl) badgeEl.textContent = '';
-  };
-
-  const setErrorState = (key) => {
-    if (key === 'loto-mas') {
-      const ballsEl = document.getElementById('loto-mas-balls');
-      if (ballsEl) ballsEl.innerHTML = '<span class="loto-ball error">—</span>';
-    } else {
-      ['primer', 'segundo', 'tercer'].forEach(premio => {
-        const el = document.getElementById(`${premio}-${key}`);
-        if (el) {
-          el.textContent = '—';
-          el.className = 'premio-numero error';
-        }
-      });
-    }
-    const fechaEl = document.getElementById(`fecha-${key}`);
-    if (fechaEl) fechaEl.textContent = '—';
-    const badgeEl = document.getElementById(`badge-${key}`);
-    if (badgeEl) badgeEl.textContent = '';
-  };
-
-  // ========================
-  // ========================
-  // Banner de error global
-  // ========================
-  const ERROR_MESSAGES = {
-    bd_connection:  'No se pudo conectar a la base de datos. Verifique que el servidor esté activo.',
-    no_results:     'No hay resultados disponibles para esta fecha.',
-    scraping_error: 'Error al obtener los datos en tiempo real. Los resultados podrían no estar disponibles aún.',
-    default:        'Error al obtener los resultados. Intente de nuevo más tarde.',
-  };
-
-  const errorMsg = (err) =>
-    ERROR_MESSAGES[err?.error] ||
-    (err?.status === 503 ? ERROR_MESSAGES.bd_connection :
-     err?.status === 404 ? ERROR_MESSAGES.no_results :
-     ERROR_MESSAGES.default);
-
-  const showError = (msg) => {
-    const el = document.getElementById('global-error');
-    if (el) { el.textContent = msg; el.hidden = false; }
-  };
-
-  const clearError = () => {
-    const el = document.getElementById('global-error');
-    if (el) el.hidden = true;
-  };
-
-  // ========================
-  // Renderizar un resultado en su card
-  // item: { draw_name, draw_date, numbers: [...], extra }
-  // ========================
-  const renderCard = (item) => {
-    const key = nameToKey(item.draw_name);
-    if (!key) return;
-
-    const nums = item.numbers || [];
-    const dateStr = formatDrawDate(item.draw_date);
-
-    const fechaEl = document.getElementById(`fecha-${key}`);
-    if (fechaEl) fechaEl.textContent = dateStr;
-
-    if (key === 'loto-mas') {
-      const ballsEl = document.getElementById('loto-mas-balls');
-      if (ballsEl) {
-        if (nums.length === 0) {
-          ballsEl.innerHTML = '<span class="loto-ball error">—</span>';
-        } else {
-          // First 6 are main Loto numbers; remainder are Más/Super Loto Más extras
-          ballsEl.innerHTML = nums.map((n, i) =>
-            `<span class="loto-ball${i >= 6 ? ' loto-ball-extra' : ''}">${String(n).padStart(2, '0')}</span>`
-          ).join('');
-        }
-      }
-    } else {
-      ['primer', 'segundo', 'tercer'].forEach((p, i) => {
-        const el = document.getElementById(`${p}-${key}`);
-        if (el) {
-          el.textContent = nums[i] !== undefined ? String(nums[i]).padStart(2, '0') : '—';
-          el.className = 'premio-numero';
-        }
-      });
-    }
-
-    const badgeEl = document.getElementById(`badge-${key}`);
-    if (badgeEl) {
-      const esHoy = item.draw_date === hoyISO();
-      badgeEl.textContent = esHoy ? '🟢 Hoy' : `🟡 ${dateStr}`;
-      badgeEl.className = 'card-badge ms-auto';
-    }
-  };
-
-  // ========================
-  // Cargar resultados por fecha (ISO: YYYY-MM-DD)
-  // ========================
-  const cargarFecha = async (isoDate) => {
-    clearError();
-    ALL_KEYS.forEach(setLoadingState);
-
-    try {
-      const data = await fetchResultados(isoDate);
-
-      // Resetear todos a sin datos antes de renderizar
-      ALL_KEYS.forEach(setErrorState);
-
-      if (!data.results || data.results.length === 0) {
-        showError(ERROR_MESSAGES.no_results);
-        return;
-      }
-
-      // Renderizar cada resultado en su card (primera coincidencia por clave)
-      const used = new Set();
-      data.results.forEach(item => {
-        const key = nameToKey(item.draw_name);
-        if (!key || used.has(key)) return;
-        used.add(key);
-        renderCard(item);
-      });
-    } catch (err) {
-      ALL_KEYS.forEach(setErrorState);
-      showError(errorMsg(err));
-      console.error('Error cargando resultados:', err);
-    }
-  };
-
-  // ========================
-  // Date Picker
-  // ========================
-  const fechaPicker = document.getElementById('fecha-picker');
-  const btnHoy      = document.getElementById('btn-hoy');
-  const heroTitle   = document.getElementById('hero-title');
-
-  const updateHeroTitle = (isoDate) => {
-    if (!heroTitle) return;
-    heroTitle.textContent = isoDate === hoyISO()
-      ? 'Resultados de Hoy'
-      : `Resultados del ${formatDrawDate(isoDate)}`;
-  };
-
-  if (fechaPicker) {
-    const hoy = hoyISO();
-    fechaPicker.max   = hoy;
-    fechaPicker.value = hoy;
-    fechaPicker.addEventListener('change', () => {
-      updateHeroTitle(fechaPicker.value);
-      cargarFecha(fechaPicker.value);
-    });
   }
-
-  if (btnHoy && fechaPicker) {
-    btnHoy.addEventListener('click', () => {
-      fechaPicker.value = hoyISO();
-      updateHeroTitle(fechaPicker.value);
-      cargarFecha(fechaPicker.value);
-    });
+  async function fetchDate(date){ const response=await fetch(date===today()?'/api/results/today':`/api/results/date/${encodeURIComponent(date)}`); if(!response.ok){const e=new Error('HTTP');e.status=response.status;throw e;} return response.json(); }
+  async function load(date,silent=false){
+    if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<minDate||date>maxDate()){if(error){error.textContent='Selecciona una fecha dentro del período disponible.';error.hidden=false;}return;}
+    if(inFlight?.date===date)return inFlight.promise;
+    const ticket=++serial; if(error)error.hidden=true; if(!silent && displayedDate!==date && grid)grid.replaceChildren(el('p','draw-message','Cargando resultados…'));
+    const promise=(async()=>{try{const data=await fetchDate(date); if(ticket!==serial)return; displayed=Array.isArray(data.results)?data.results.filter(inScope):[];displayedDate=date;render(displayed,data);
+      if(!displayed.length&&error){error.textContent=date===today()?'Aún no hay información disponible para hoy.':'Sin información histórica para esta fecha.';error.hidden=false;}
+      if($('interface-updated'))$('interface-updated').textContent=`Interfaz consultada: ${new Intl.DateTimeFormat('es-DO',{timeZone:'America/Santo_Domingo',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date())}. ${data.last_updated?`Última sincronización: ${data.last_updated}`:'Fecha de sincronización no disponible.'}`;
+    }catch(e){if(ticket!==serial)return;if(displayedDate!==date){displayed=[];displayedDate=null;render([]);}if(error){error.textContent=e.status===404?'Sin información histórica para esta fecha.':'Servicio temporalmente indisponible. Los resultados mostrados pueden estar desactualizados.';error.hidden=false;}}
+    finally{if(inFlight?.promise===promise)inFlight=null;}})(); inFlight={date,promise};return promise;
   }
-
-  // Carga inicial solo si hay cards de loterías en la página
-  if (document.getElementById('primer-nacional')) {
-    cargarFecha(hoyISO());
-  }
-
-  // ========================
-  // Consultar Números
-  // ========================
-  const numInputIds = ['num1', 'num2', 'num3'];
-
-  numInputIds.forEach((id, index) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.addEventListener('input', () => {
-      el.value = el.value.replace(/\D/g, '');
-      if (el.value.length >= 2 && index < numInputIds.length - 1) {
-        document.getElementById(numInputIds[index + 1])?.focus();
-      }
-    });
+  function select(date){if(!date||date<minDate||date>maxDate()){if(error){error.textContent='Fecha fuera del período disponible.';error.hidden=false;}return;}selected=date;if(picker){picker.value=date;picker.min=minDate;picker.max=maxDate();}if($('hero-title'))$('hero-title').textContent=date===today()?'Resultados de Hoy':`Resultados del ${dateText(date)}`;load(date);}
+  if(picker){picker.min=minDate;picker.max=maxDate();picker.value=selected||'';picker.addEventListener('change',()=>select(picker.value));}
+  $('btn-hoy')?.addEventListener('click',()=>select(defaultDate())); $('btn-ayer')?.addEventListener('click',()=>select(shift(defaultDate()||minDate,-1)));
+  $('btn-anterior')?.addEventListener('click',()=>select(shift(selected,-1))); $('btn-siguiente')?.addEventListener('click',()=>select(shift(selected,1)));
+  $('btn-refresh')?.addEventListener('click',()=>load(selected,true));
+  setInterval(()=>{if(!document.hidden&&selected===today())load(selected,true);},60000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&selected===today())load(selected,true);});
+  if(grid) fetch('/api/results/config').then(r=>r.ok?r.json():null).then(config=>{if(config?.min_date&&config?.max_date){minDate=config.min_date;const cap=config.max_date;maxDate=()=>cap;} selected=defaultDate();select(selected);}).catch(()=>select(selected));
+  const inputs=['num1','num2','num3'].map($).filter(Boolean);
+  inputs.forEach((input,i)=>input.addEventListener('input',()=>{input.value=input.value.replace(/\D/g,'').slice(0,2);if(input.value.length===2)inputs[i+1]?.focus();}));
+  $('btn-consultar')?.addEventListener('click',()=>{const target=$('consultar-resultados');if(!target)return;target.replaceChildren();const query=inputs.map(i=>i.value).filter(Boolean).map(num);
+    if(!query.length){target.textContent='Introduce al menos un número.';return;} if(displayedDate!==selected){target.textContent='No hay resultados disponibles para consultar.';return;}
+    const matches=displayed.filter(item=>item.result_status!=='deleted'&&Array.isArray(item.numbers)&&query.every(n=>item.numbers.map(num).includes(n)));
+    if(!matches.length){target.textContent='No se encontraron coincidencias para la fecha seleccionada.';return;}
+    matches.forEach(item=>{const nums=item.numbers.map(num);target.append(el('p','consultar-match',`${item.draw_name} · ${dateText(item.draw_date)} · ${query.map(n=>`${n}: posición ${nums.indexOf(n)+1}`).join(', ')}`));});
   });
-
-  const btnConsultar = document.getElementById('btn-consultar');
-  const resultadosEl = document.getElementById('consultar-resultados');
-
-  const consultarNumeros = async () => {
-    const queryNums = numInputIds
-      .map(id => (document.getElementById(id)?.value || '').trim())
-      .filter(n => n !== '')
-      .map(n => n.padStart(2, '0'));
-
-    if (queryNums.length === 0) return;
-
-    if (resultadosEl) resultadosEl.innerHTML = '<p class="consultar-loading">Buscando...</p>';
-
-    const matches = [];
-    try {
-      const data = await fetchResultados(hoyISO());
-      (data.results || []).forEach(item => {
-        const key = nameToKey(item.draw_name);
-        const nums = (item.numbers || []).map(n => String(n).padStart(2, '0'));
-        if (queryNums.some(n => nums.includes(n))) {
-          matches.push({
-            loteria: lotteryLabels[key] || item.draw_name,
-            fecha:   formatDrawDate(item.draw_date),
-            numero:  nums.join('-'),
-          });
-        }
-      });
-    } catch { /* ignorar error */ }
-
-    if (!resultadosEl) return;
-
-    if (matches.length === 0) {
-      resultadosEl.innerHTML = '<p class="consultar-vacio">No se encontraron coincidencias.</p>';
-    } else {
-      resultadosEl.innerHTML = matches.map(m =>
-        `<div class="consultar-match">
-          <span class="match-check">✓</span>
-          <span class="match-loteria">${m.loteria}</span>
-          <span class="match-fecha">${m.fecha}</span>
-          <span class="match-numero">${m.numero}</span>
-        </div>`
-      ).join('');
-    }
-  };
-
-  if (btnConsultar) {
-    btnConsultar.addEventListener('click', consultarNumeros);
-    numInputIds.forEach(id => {
-      document.getElementById(id)?.addEventListener('keydown', e => {
-        if (e.key === 'Enter') consultarNumeros();
-      });
-    });
-  }
-
-  // ========================
-  // Stats Panel
-  // ========================
-  const statsPanel = document.getElementById('stats-panel');
-
-  const openStatsPanel = (tabName) => {
-    if (!statsPanel) return;
-    statsPanel.removeAttribute('hidden');
-    statsPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-
-    document.querySelectorAll('.stats-tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.stats-pane').forEach(p => p.setAttribute('hidden', ''));
-
-    document.querySelector(`.stats-tab[data-tab="${tabName}"]`)?.classList.add('active');
-    document.getElementById(`tab-${tabName}`)?.removeAttribute('hidden');
-
-    if (tabName === 'calientes') loadCalientes();
-    else if (tabName === 'frios') loadFrios();
-  };
-
-  document.querySelectorAll('.stats-nav-link[data-stats]').forEach(link => {
-    link.addEventListener('click', e => {
-      e.preventDefault();
-      openStatsPanel(link.getAttribute('data-stats'));
-    });
-  });
-
-  document.querySelectorAll('.stats-tab').forEach(tab => {
-    tab.addEventListener('click', () => openStatsPanel(tab.getAttribute('data-tab')));
-  });
-
-  document.getElementById('btn-stats-close')?.addEventListener('click', () => {
-    statsPanel?.setAttribute('hidden', '');
-  });
-
-  // Frecuencias desde el endpoint unificado
-  const fetchAllNumbers = async () => {
-    try {
-      const data = await fetchResultados(hoyISO());
-      const freq = {};
-      (data.results || []).forEach(item => {
-        (item.numbers || []).forEach(n => {
-          const key = String(n).padStart(2, '0');
-          freq[key] = (freq[key] || 0) + 1;
-        });
-      });
-      return freq;
-    } catch {
-      return {};
-    }
-  };
-
-  const renderFreqList = (el, entries) => {
-    if (entries.length === 0) {
-      el.innerHTML = '<p class="consultar-vacio">Sin datos disponibles.</p>';
-      return;
-    }
-    const topMax = Math.max(...entries.map(e => e[1]));
-    el.innerHTML = `<div class="freq-list">${
-      entries.map(([num, count]) => `
-        <div class="freq-item">
-          <span class="freq-num">${num}</span>
-          <div class="freq-bar-wrap">
-            <div class="freq-bar" style="width:${Math.round((count / topMax) * 100)}%"></div>
-          </div>
-          <span class="freq-count">${count}×</span>
-        </div>`).join('')
-    }</div>`;
-  };
-
-  const loadCalientes = async () => {
-    const el = document.getElementById('calientes-content');
-    if (!el || el.dataset.loaded === '1') return;
-    el.innerHTML = '<p class="consultar-loading">Analizando...</p>';
-    const freq = await fetchAllNumbers();
-    const sorted = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 10);
-    renderFreqList(el, sorted);
-    el.dataset.loaded = '1';
-  };
-
-  const loadFrios = async () => {
-    const el = document.getElementById('frios-content');
-    if (!el || el.dataset.loaded === '1') return;
-    el.innerHTML = '<p class="consultar-loading">Analizando...</p>';
-    const freq = await fetchAllNumbers();
-    const sorted = Object.entries(freq).sort((a, b) => a[1] - b[1]).slice(0, 10);
-    renderFreqList(el, sorted);
-    el.dataset.loaded = '1';
-  };
-
-  // Resultados Anteriores
-  const fechaAntEl = document.getElementById('fecha-anteriores');
-  if (fechaAntEl) {
-    fechaAntEl.max   = hoyISO();
-    fechaAntEl.value = hoyISO();
-  }
-
-  document.getElementById('btn-buscar-anteriores')?.addEventListener('click', async () => {
-    const el = document.getElementById('anteriores-content');
-    if (!el || !fechaAntEl) return;
-    el.innerHTML = '<p class="consultar-loading">Cargando...</p>';
-
-    try {
-      const data = await fetchResultados(fechaAntEl.value);
-      const results = data.results || [];
-
-      if (results.length === 0) {
-        el.innerHTML = '<p class="consultar-vacio">No se encontraron resultados para esa fecha.</p>';
-        return;
-      }
-
-      const rows = results.map(item => {
-        const key = nameToKey(item.draw_name);
-        const nums = (item.numbers || []).map(n => String(n).padStart(2, '0')).join('-');
-        return `<div class="anteriores-row">
-          <span class="ant-name">${lotteryLabels[key] || item.draw_name}</span>
-          <span class="ant-fecha">${formatDrawDate(item.draw_date)}</span>
-          <span class="ant-num">${nums || '—'}</span>
-        </div>`;
-      });
-      el.innerHTML = rows.join('');
-    } catch (err) {
-      el.innerHTML = `<p class="consultar-vacio">${errorMsg(err)}</p>`;
-    }
-  });
-
-  // ========================
-  // Refresh FAB
-  // ========================
-  document.getElementById('btn-refresh')?.addEventListener('click', () => {
-    const btn = document.getElementById('btn-refresh');
-    btn?.classList.add('spinning');
-    const cal = document.getElementById('calientes-content');
-    const fri = document.getElementById('frios-content');
-    if (cal) delete cal.dataset.loaded;
-    if (fri) delete fri.dataset.loaded;
-    cargarFecha(fechaPicker?.value || hoyISO());
-    setTimeout(() => btn?.classList.remove('spinning'), 1500);
-  });
+  const panel=$('stats-panel');
+  function stats(tab){if(!panel)return;panel.hidden=false;document.querySelectorAll('.stats-tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===tab));document.querySelectorAll('.stats-pane').forEach(p=>p.hidden=p.id!==`tab-${tab}`);if(tab==='anteriores')return;
+    const target=$(`${tab}-content`);if(!target)return;target.replaceChildren();const counts=new Map();displayed.filter(x=>x.result_status!=='deleted').forEach(x=>(Array.isArray(x.numbers)?x.numbers:[]).forEach(n=>{const v=num(n);if(/^\d{2}$/.test(v))counts.set(v,(counts.get(v)||0)+1);}));const rows=[...counts].sort((a,b)=>tab==='calientes'?b[1]-a[1]:a[1]-b[1]).slice(0,10);if(!rows.length)target.textContent='Sin datos disponibles.';else rows.forEach(([n,c])=>target.append(el('p','',`${n}: ${c} veces`)));}
+  document.querySelectorAll('.stats-nav-link[data-stats]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();stats(a.dataset.stats);}));document.querySelectorAll('.stats-tab').forEach(t=>t.addEventListener('click',()=>stats(t.dataset.tab)));$('btn-stats-close')?.addEventListener('click',()=>{if(panel)panel.hidden=true;});
+  const prior=$('fecha-anteriores');if(prior){prior.value=defaultDate()||'';prior.min=minDate;prior.max=maxDate();}$('btn-buscar-anteriores')?.addEventListener('click',async()=>{const target=$('anteriores-content');if(!target||!prior)return;if(prior.value<minDate||prior.value>maxDate()){target.textContent='Fecha fuera del período disponible.';return;}target.textContent='Cargando…';try{const data=await fetchDate(prior.value);target.replaceChildren();(data.results||[]).filter(inScope).forEach(item=>target.append(el('p','anteriores-row',`${item.draw_name} · ${dateText(item.draw_date)} · ${(item.numbers||[]).map(num).join(' - ')}`)));if(!target.childNodes.length)target.textContent='Sin información histórica.';}catch{target.textContent='No se pudo consultar la fecha.';}});
 });

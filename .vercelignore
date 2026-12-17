@@ -1,0 +1,15 @@
+.env
+.env.*
+**/.env
+**/.env.*
+**/node_modules/**
+**/.venv/**
+**/venv/**
+**/.python-deps/**
+**/__pycache__/**
+**/.pytest_cache/**
+**/test-results/**
+**/playwright-report/**
+**/artifacts/**
+.git/**
+.vercel/**

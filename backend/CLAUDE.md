@@ -16,7 +16,7 @@ curl http://localhost:5000/api/results/today
 ## Detener el proceso (PowerShell)
 
 ```powershell
-taskkill /F /IM python.exe
+# Presiona Ctrl+C en la terminal que inició Flask.
 ```
 
 ---

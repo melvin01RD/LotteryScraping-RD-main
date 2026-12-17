@@ -7,7 +7,16 @@ from bs4 import BeautifulSoup
 from xml.etree import ElementTree as ET
 import os
 import json
+import hmac
+import logging
+import threading
+import time
+from zoneinfo import ZoneInfo
+import requests
+from result_scope import ACTIVE_DRAWS, RESULTS_YEAR, RESULTS_COUNTRY, allowed_date, bounds, default_date
 from db import (
+    get_connection,
+    limit_statement_time,
     get_results_by_date,
     save_results,
     date_exists_in_db,
@@ -16,62 +25,54 @@ from db import (
 
 LOTTERY_JSON = os.path.join(os.path.dirname(__file__), 'lottery.json')
 
+class SourceError(Exception):
+    pass
+
+def business_date():
+    return datetime.datetime.now(ZoneInfo('America/Santo_Domingo')).date()
+
+def fetch_blocks(path, search_date=None):
+    try:
+        response = requests.get('https://loteriasdominicanas.com/' + path,
+                                params={'date': search_date} if search_date else None,
+                                timeout=(3, 8))
+        response.raise_for_status()
+        if 'html' not in response.headers.get('Content-Type', '').lower():
+            raise SourceError('unexpected_content')
+        blocks = BeautifulSoup(response.content, 'html.parser').select('div.game-block')
+        if not blocks:
+            raise SourceError('unexpected_structure')
+        return blocks
+    except requests.Timeout as exc:
+        raise SourceError('timeout') from exc
+    except requests.HTTPError as exc:
+        raise SourceError('http_' + str(exc.response.status_code)) from exc
+    except requests.RequestException as exc:
+        raise SourceError('network') from exc
+
 
 def load_html(search_date=None):
-
-	url1 = "https://loteriasdominicanas.com/"
-	# esta Segunda Url es porque en la Pag. principal no aparecen las Loterias Anguila
-	url2 = "https://loteriasdominicanas.com/anguila" 
-
-	# Agregar el parámetro date a la URL si existe
-	if search_date:
-		url1 += f"?date={search_date}"
-		url2 += f"?date={search_date}"
-        
-	# Crea una lista para almacenar los elementos de ambos soups
-	games_blocks = []
-
-	try:
-		html1 = urllib.request.urlopen(url1).read()
-		html2 = urllib.request.urlopen(url2).read()
-                
-		soup1 = BeautifulSoup(html1, "html.parser")
-		soup2 = BeautifulSoup(html2, "html.parser")
-                
-		# Encuentra los elementos deseados del soup y agrégalos a la lista
-		blocks1 = soup1.find_all("div", class_="game-block")
-		games_blocks.extend(blocks1)
-
-		# Encuentra los elementos del soup y agrégalos a la lista
-		blocks2 = soup2.find_all("div", class_="game-block")
-		games_blocks.extend(blocks2)
-	except:
-		return []
-
-	return games_blocks
+	blocks = []
+	errors = []
+	for path in ('', 'anguila'):
+		try:
+			blocks.extend(fetch_blocks(path, search_date))
+		except SourceError as exc:
+			errors.append(str(exc))
+			logging.warning('source_section_failed section=%s reason=%s', path or 'main', exc)
+	if errors:
+		# A partial response is not eligible for a successful cache refresh.
+		_source_state.partial = True
+	if not blocks:
+		raise SourceError('all_sections_failed')
+	return blocks
 
 def load_html_name(search_name,search_date=None):
-	url1 = f"https://loteriasdominicanas.com/{search_name}"
+	return fetch_blocks(search_name, search_date)
 
-	# Agregar el parámetro date a la URL si existe
-	if search_date:
-		url1 += f"?date={search_date}"
-
-	
-	# Crea una lista para almacenar los elementos de ambos soups
-	games_blocks = []
-
-	try:
-		html1 = urllib.request.urlopen(url1).read()      
-		soup1 = BeautifulSoup(html1, "html.parser")
-                
-		# Encuentra los elementos deseados del soup y agrégalos a la lista
-		blocks1 = soup1.find_all("div", class_="game-block")
-		games_blocks.extend(blocks1)
-	except:
-		return []
-
-	return games_blocks
+_source_state = threading.local()
+_refresh_lock = threading.Lock()
+_last_refresh = {}
 
 def scraping(search_date=None, search_lotery=None):
 	data = []
@@ -153,8 +154,71 @@ def JsonUFT8(data=None):
 	return Response(json_string, content_type='application/json; charset=utf-8')
 
 app = Flask(__name__)
-CORS(app)
+CORS(app, origins=[x.strip() for x in os.getenv('CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000').split(',') if x.strip()])
 port = int(os.environ.get("PORT", 5000))
+
+@app.route('/api/results/config')
+def results_config():
+    minimum, maximum = bounds()
+    return jsonify({'year': RESULTS_YEAR, 'country': RESULTS_COUNTRY,
+                    'min_date': minimum.isoformat(), 'max_date': maximum.isoformat(),
+                    'default_date': default_date().isoformat() if default_date() else None})
+
+@app.before_request
+def scoped_legacy_results():
+    paths = {'/loteria-gana-mas':['9'], '/loteria-primera':['1','16'], '/loteria-primera-12am':['1'],
+             '/loteria-primera-noche':['16'], '/loteria-la-suerte':['3','10'], '/loteria-la-suerte-12am':['3'],
+             '/loteria-la-suerte-tarde':['10'], '/loteria-lotedom':['7'], '/loterias-nacionales':['9','13'],
+             '/loteria-nacional':['13'], '/loteria-leidsa':['15'], '/loteria-real':['5'],
+             '/loteria-loteka':['12'], '/loteria-loto-leidsa':['19'], '/loteria-loto-mas':['19']}
+    path = request.path
+    if path.startswith(('/loteria-anguila', '/loteria-americana', '/loteria-florida', '/loteria-new-york')):
+        return jsonify({'error':'not_available'}), 404
+    if path not in paths and path not in ('/', '/search'):
+        return None
+    if path == '/search' and not request.args.get('name'):
+        return jsonify({'error': "Missing 'name' parameter"}), 400
+    try:
+        value = request.args.get('date')
+        day = datetime.datetime.strptime(value, '%d-%m-%Y').date() if value else default_date()
+        if day is None or not allowed_date(day):
+            return jsonify({'error':'date_out_of_range'}), 400
+    except ValueError:
+        return jsonify({'error':'invalid_date'}), 400
+    ids = paths.get(path, list(ACTIVE_DRAWS))
+    name = request.args.get('name', '').casefold()
+    try:
+        rows = get_results_by_date(day.isoformat())
+        return jsonify([{'id': int(row['lottery_id']), 'name': row['draw_name'],
+                         'date': day.strftime('%d-%m-%Y'),
+                         'number': '-'.join(str(n).zfill(2) for n in row['numbers'])}
+                        for row in rows if str(row['lottery_id']) in ids
+                        and ACTIVE_DRAWS.get(str(row['lottery_id'])) == row['draw_name']
+                        and (not name or name in row['draw_name'].casefold())])
+    except Exception:
+        return jsonify({'error':'database_unavailable'}), 503
+
+@app.errorhandler(SourceError)
+def source_error_handler(error):
+    return jsonify({'error': 'source_unavailable'}), 503
+
+@app.route('/health')
+def health():
+    return jsonify({'status': 'ok'})
+
+@app.route('/ready')
+def ready():
+    try:
+        conn = get_connection()
+        try:
+            with conn.cursor() as cursor:
+                limit_statement_time(cursor)
+                cursor.execute('SELECT 1')
+        finally:
+            conn.close()
+        return jsonify({'status': 'ready'})
+    except Exception:
+        return jsonify({'status': 'not_ready'}), 503
 
 @app.route("/", methods=['GET'])
 def search_lotery():
@@ -376,18 +440,27 @@ def scrape_for_date(date_str):
     dt = datetime.datetime.strptime(date_str, '%Y-%m-%d')
     formatted = dt.strftime('%d-%m-%Y')
     raw = scraping(formatted)
+    with open(LOTTERY_JSON, encoding='utf-8') as catalog_file:
+        catalog = {str(row['id']): row['name'] for row in json.load(catalog_file)}
     seen = set()
     results = []
     for item in raw:
         key = (str(item.get('id', '')), item.get('name', ''))
         if key in seen:
             continue
-        seen.add(key)
-        nums_raw = item.get('number', '').split('-')
         try:
-            nums = [int(n) for n in nums_raw if n.strip()]
-        except ValueError:
-            nums = []
+            actual_date = datetime.datetime.strptime(item.get('date', ''), '%d-%m-%Y').date()
+            nums_raw = item.get('number', '').split('-')
+            if actual_date.isoformat() != date_str or not all(re.fullmatch(r'\d{1,2}', n.strip()) for n in nums_raw):
+                raise ValueError('date or number')
+            nums = [int(n) for n in nums_raw]
+            # The combined Loto block requires separate, verified game rules.
+            if catalog.get(key[0]) != key[1] or not key[0].isdigit() or not 1 <= int(key[0]) <= 18 or len(nums) != 3 or any(n > 99 for n in nums):
+                raise ValueError('unverified draw or incomplete result')
+        except (ValueError, TypeError):
+            logging.warning('result_rejected lottery_id=%s reason=invalid_or_unverified', key[0])
+            continue
+        seen.add(key)
         results.append({
             'lottery_id': key[0],
             'draw_name':  key[1],
@@ -415,36 +488,25 @@ def results_by_date(date_str):
     except ValueError:
         return jsonify({"error": "Formato de fecha inválido. Usa YYYY-MM-DD"}), 400
 
-    today = datetime.datetime.now()
-    days_ago = (today - requested_date).days
+    days_ago = (business_date() - requested_date.date()).days
+
+    if not allowed_date(requested_date.date()):
+        return jsonify({'error': 'date_out_of_range'}), 400
 
     if days_ago < 0:
         return jsonify({"error": "No se pueden consultar fechas futuras"}), 400
 
-    results = get_results_by_date(date_str)
+    if days_ago == 0:
+        return results_today()
+
+    try:
+        results = [row for row in get_results_by_date(date_str) if ACTIVE_DRAWS.get(str(row.get('lottery_id'))) == row.get('draw_name')]
+    except Exception:
+        return jsonify({'error': 'database_unavailable', 'date': date_str}), 503
     if results:
         return jsonify({"date": date_str, "source": "database", "results": results})
 
-    MAX_DAYS_SCRAPEABLE = 365
-    if days_ago > MAX_DAYS_SCRAPEABLE:
-        return jsonify({
-            "error": "Datos históricos no disponibles",
-            "message": "Solo tenemos resultados de los últimos 12 meses",
-            "date": date_str
-        }), 404
-
-    try:
-        scraped = scrape_for_date(date_str)
-        if scraped:
-            save_results(scraped, source='on_demand')
-            return jsonify({"date": date_str, "source": "scraping", "results": scraped})
-        return jsonify({
-            "error": "Sin resultados",
-            "message": f"No se encontraron sorteos para {date_str}",
-            "date": date_str
-        }), 404
-    except Exception as e:
-        return jsonify({"error": "Error al obtener resultados", "message": str(e), "date": date_str}), 500
+    return jsonify({"error": "Sin resultados", "date": date_str}), 404
 
 
 # ============================================================
@@ -453,21 +515,16 @@ def results_by_date(date_str):
 
 @app.route('/api/results/today')
 def results_today():
-    today_str = datetime.datetime.now().strftime('%Y-%m-%d')
-    results = get_results_by_date(today_str)
-
-    if results:
-        return jsonify({"date": today_str, "source": "database", "results": results})
-
+    day = default_date()
+    if day is None:
+        return jsonify({'error': 'date_out_of_range'}), 400
+    today_str = day.isoformat()
     try:
-        scraped = scrape_for_date(today_str)
-        if scraped:
-            save_results(scraped, source='daily_job')
-            return jsonify({"date": today_str, "source": "scraping", "results": scraped})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-    return jsonify({"date": today_str, "source": "scraping", "results": []})
+        results = [row for row in get_results_by_date(today_str) if ACTIVE_DRAWS.get(str(row.get('lottery_id'))) == row.get('draw_name')]
+        return jsonify({"date": today_str, "source": "database", "results": results,
+                        "refresh_status": "unknown", "last_updated": None})
+    except Exception:
+        return jsonify({"error": "database_unavailable", "date": today_str}), 503
 
 
 # ============================================================
@@ -477,10 +534,15 @@ def results_today():
 @app.route('/api/admin/archive', methods=['POST'])
 def run_archive():
     secret = request.headers.get('X-Admin-Secret')
-    if secret != os.getenv('ADMIN_SECRET'):
+    expected = os.getenv('ADMIN_SECRET')
+    if not expected or not secret or not hmac.compare_digest(secret.encode('utf-8'), expected.encode('utf-8')):
         return jsonify({"error": "No autorizado"}), 401
-    result = archive_and_cleanup(months_to_keep=12)
-    return jsonify(result)
+    try:
+        result = archive_and_cleanup(months_to_keep=12)
+        return jsonify(result)
+    except Exception:
+        app.logger.error('Archive operation failed')
+        return jsonify({"error": "Error interno"}), 500
 
 
 if __name__ == '__main__':

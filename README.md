@@ -1,5 +1,11 @@
 # 🎰 LotteryScraping-RD
 
+> Sprint 01 está **sin certificar**. La fuente respondió 403 y existen
+> vulnerabilidades de dependencias y pruebas de integración pendientes. Consulta
+> [el informe](docs/sprint-01/01_BASELINE_AUDIT.md) antes de usar o desplegar.
+> Express usa el puerto 3000 por defecto y Flask el 5000; ambos respetan `PORT`
+> en su entorno. Detén `npm start` con Ctrl+C en la terminal que lo inició.
+
 Aplicación web que extrae y muestra en tiempo real los resultados de las principales loterías dominicanas.
 
 ![Estado](https://img.shields.io/badge/estado-en%20desarrollo-yellow)

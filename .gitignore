@@ -20,6 +20,8 @@ venv/
 env/
 .env
 .venv
+.python-deps/
+.vercel/
 ENV/
 
 # Flask
@@ -29,6 +31,9 @@ flask_session/
 
 # Node / Express
 node_modules/
+test-results/
+playwright-report/
+artifacts/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

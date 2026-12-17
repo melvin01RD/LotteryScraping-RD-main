@@ -10,10 +10,21 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const FLASK_URL = process.env.FLASK_URL || 'http://localhost:5000';
+const FLASK_URL = (process.env.FLASK_URL || (process.env.VERCEL ? '' : 'http://127.0.0.1:5000')).replace(/\/+$/, '');
+if (!FLASK_URL) throw new Error('FLASK_URL no está configurada');
 
-app.use(cors());
+app.use(cors({ origin: (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(',') }));
 app.use(express.static(path.join(__dirname, '../public')));
+
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
+app.get('/ready', async (req, res) => {
+    try {
+        const response = await axios.get(`${FLASK_URL}/ready`, { timeout: 7000 });
+        res.status(response.status || 200).json(response.data);
+    } catch {
+        res.status(503).json({ status: 'not_ready' });
+    }
+});
 
 // Frontend entry point
 app.get('/', (req, res) => {
@@ -112,12 +123,23 @@ app.get('/loto-mas', async (req, res) => {
 
 // ── Nueva API unificada con Neon PostgreSQL ─────────────────────
 
+app.get('/api/results/config', async (req, res) => {
+    try {
+        const response = await axios.get(`${FLASK_URL}/api/results/config`, { timeout: 5000 });
+        res.json(response.data);
+    } catch {
+        res.status(503).json({ error: 'backend_unavailable' });
+    }
+});
+
 app.get('/api/results/today', async (req, res) => {
     try {
         const response = await axios.get(`${FLASK_URL}/api/results/today`, { timeout: 10000 });
         res.json(response.data);
     } catch (error) {
-        if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT') {
+        if (error.response?.status === 400 || error.response?.status === 503) {
+            res.status(error.response.status).json(error.response.data || { error: 'upstream_error' });
+        } else if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT' || error.code === 'ECONNABORTED') {
             res.status(503).json({ error: 'bd_connection', message: 'No se pudo conectar al servidor de datos' });
         } else if (error.response?.status === 404) {
             res.status(404).json({ error: 'no_results', message: 'No hay resultados disponibles para hoy' });
@@ -136,7 +158,9 @@ app.get('/api/results/date/:date', async (req, res) => {
         const response = await axios.get(`${FLASK_URL}/api/results/date/${date}`, { timeout: 10000 });
         res.json(response.data);
     } catch (error) {
-        if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT') {
+        if (error.response?.status === 400 || error.response?.status === 503) {
+            res.status(error.response.status).json(error.response.data || { error: 'upstream_error' });
+        } else if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT' || error.code === 'ECONNABORTED') {
             res.status(503).json({ error: 'bd_connection', message: 'No se pudo conectar al servidor de datos' });
         } else if (error.response?.status === 404) {
             res.status(404).json({ error: 'no_results', message: 'No hay resultados disponibles para esta fecha' });
@@ -147,11 +171,11 @@ app.get('/api/results/date/:date', async (req, res) => {
 });
 
 export { app };
+export default app;
 
-const isMain = path.resolve(process.argv[1]).toLowerCase() === path.resolve(fileURLToPath(import.meta.url)).toLowerCase();
+const isMain = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === path.resolve(fileURLToPath(import.meta.url)).toLowerCase();
 if (isMain) {
     app.listen(PORT, () => {
         console.log(`Servidor corriendo en http://localhost:${PORT}`);
-        console.log(`Flask URL: ${FLASK_URL}`);
     });
 }

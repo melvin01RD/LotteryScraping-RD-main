@@ -4,12 +4,16 @@
   "description": "Servidor de resultados de lotería",
   "main": "src/server.js",
   "type": "module",
+  "engines": { "node": "24.x" },
   "scripts": {
     "start": "concurrently \"python ../backend/app.py\" \"node src/server.js\"",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --verbose"
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --verbose",
+    "test:e2e": "playwright test",
+    "test:e2e:real": "playwright test --config=playwright.real.config.js"
   },
   "jest": {
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "testMatch": ["<rootDir>/tests/**/*.test.js"]
   },
   "author": "Melvin De La Cruz",
   "license": "ISC",
@@ -21,6 +25,7 @@
     "express": "^5.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "concurrently": "^9.1.2",
     "jest": "^30.3.0",
     "supertest": "^7.2.2"

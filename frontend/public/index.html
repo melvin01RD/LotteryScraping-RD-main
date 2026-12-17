@@ -108,13 +108,6 @@
                   <span class="drop-icon">🎱</span> Loto – Super Loto Más
                 </a>
               </li>
-              <li><hr class="dropdown-divider my-1" /></li>
-              <li>
-                <a class="dropdown-item text-muted" href="#">
-                  <span class="drop-icon">🌊</span> Anguila
-                  <span class="badge-pronto">Próximamente</span>
-                </a>
-              </li>
             </ul>
           </li>
 
@@ -213,10 +206,14 @@
       <div class="date-picker-wrapper mt-3">
         <div class="date-picker-inner">
           <i class="fas fa-calendar-alt"></i>
-          <input type="date" id="fecha-picker" class="date-input" />
+          <button id="btn-anterior" class="btn-hoy" aria-label="Día anterior">‹</button>
+          <input type="date" id="fecha-picker" class="date-input" aria-label="Fecha de resultados" />
+          <button id="btn-siguiente" class="btn-hoy" aria-label="Día siguiente">›</button>
+          <button id="btn-ayer" class="btn-hoy">Ayer</button>
           <button id="btn-hoy" class="btn-hoy">Hoy</button>
         </div>
       </div>
+      <p id="interface-updated" class="draw-meta" aria-live="polite"></p>
 
     </div>
   </section>

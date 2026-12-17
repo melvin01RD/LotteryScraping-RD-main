@@ -238,6 +238,14 @@ body.light-mode .premio-item {
     border-color 0.3s ease;
 }
 
+.draw-name { font-size: 1.05rem; font-weight: 700; color: var(--text-primary); margin: 0 0 .6rem; }
+.draw-status, .draw-meta, .draw-message { color: var(--text-secondary); font-size: .9rem; }
+.draw-meta { margin: .75rem 0 0; overflow-wrap: anywhere; }
+.loto-balls { flex-wrap: wrap; }
+.date-picker-inner { flex-wrap: wrap; justify-content: center; }
+.date-input { min-width: 0; }
+@media (max-width: 420px) { .card-header-custom, .card-body-custom { padding: 1rem; } .loto-ball { width: 2.5rem; height: 2.5rem; } }
+
 .lottery-card:hover {
   transform: translateY(-5px);
   box-shadow: var(--shadow-hover);

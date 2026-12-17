@@ -16,7 +16,7 @@ curl http://localhost:3000
 ## Detener el proceso (PowerShell)
 
 ```powershell
-taskkill /F /IM node.exe
+# Presiona Ctrl+C en la terminal que inició Express.
 ```
 
 ---

@@ -1,0 +1,75 @@
+import { test, expect } from '@playwright/test';
+
+const sample = {date:'2026-03-14',source:'database',results:[
+  {lottery_id:'13',draw_name:'Lotería Nacional',draw_date:'2026-03-14',numbers:[76,79,95]},
+  {lottery_id:'9',draw_name:'Gana Más',draw_date:'2026-03-14',numbers:[0,1,9]},
+  {lottery_id:'15',draw_name:'Quiniela Leidsa',draw_date:'2026-03-14',numbers:[14,30,19]},
+  {lottery_id:'19',draw_name:'Loto - Super Loto Más',draw_date:'2026-03-14',numbers:[1,2,3,4,5,6],extra:'07'},
+  {lottery_id:'3',draw_name:'La Suerte 12:30',draw_date:'2026-03-14',numbers:[10,11,12],status:'pending'},
+  {lottery_id:'10',draw_name:'La Suerte 18:00',draw_date:'2026-03-14',numbers:[21,22,23],status:'stale'}
+]};
+
+test.beforeEach(async ({page}) => {
+  await page.route('**/api/results/**', route => route.fulfill({json:route.request().url().endsWith('/config') ? {min_date:'2026-01-01',max_date:'2026-12-17'} : sample}));
+});
+
+test('tarjetas individuales, ceros y extras', async ({page}) => {
+  await page.goto('/');
+  await expect(page.locator('[data-draw-id]')).toHaveCount(11);
+  await expect(page.locator('[data-draw-id="2"]')).toHaveCount(0);
+  await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+  await expect(page.locator('[data-draw-id="9"]')).toContainText('00');
+  await expect(page.locator('[data-draw-id="3"]')).toContainText('Pendiente');
+  await expect(page.locator('[data-draw-id="10"]')).toContainText('Desactualizado');
+  await expect(page.locator('[data-draw-id="19"] .loto-ball-extra')).toHaveText('07');
+});
+
+test('fecha histórica, hoy, ayer y búsqueda de 00', async ({page}) => {
+  await page.goto('/'); await page.locator('#fecha-picker').fill('2026-03-14');
+  await expect(page.locator('#hero-title')).toContainText('14/03/2026');
+  await page.locator('#num1').fill('00'); await page.locator('#btn-consultar').click();
+  await expect(page.locator('#consultar-resultados')).toContainText('Gana Más');
+  await expect(page.locator('#consultar-resultados')).toContainText('posición 1');
+  await page.locator('#btn-hoy').click(); await expect(page.locator('#hero-title')).toHaveText('Resultados de Hoy');
+  const today = await page.locator('#fecha-picker').inputValue();
+  await page.locator('#btn-ayer').click(); expect(await page.locator('#fecha-picker').inputValue()).not.toBe(today);
+  await page.locator('#fecha-picker').fill('2099-01-01'); await expect(page.locator('#global-error')).toBeVisible();
+});
+
+test('fallo temporal conserva resultados y refresh manual', async ({page}) => {
+  await page.goto('/'); await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+  await page.unroute('**/api/results/**'); await page.route('**/api/results/**', route => route.fulfill({status:503,json:{error:'unavailable'}}));
+  await page.locator('#btn-refresh').click(); await expect(page.locator('#global-error')).toContainText('temporalmente indisponible');
+  await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+});
+
+test('modo claro persiste', async ({page}) => { await page.goto('/'); await page.locator('#toggleDarkMode').click(); await expect(page.locator('body')).toHaveClass(/light-mode/); await page.reload(); await expect(page.locator('body')).toHaveClass(/light-mode/); });
+
+test('estadísticas excluyen internacionales y resultados de 2025', async ({page}) => {
+  await page.unroute('**/api/results/**');
+  await page.route('**/api/results/**', route => route.fulfill({json:route.request().url().endsWith('/config') ? {min_date:'2026-01-01',max_date:'2026-12-17'} : {...sample, results:[
+    {lottery_id:'9',draw_name:'Gana Más',draw_date:'2026-03-14',numbers:[0,1,9]},
+    {lottery_id:'2',draw_name:'Anguila Mañana',draw_date:'2026-03-14',numbers:[88,88,88]},
+    {lottery_id:'9',draw_name:'Gana Más',draw_date:'2025-12-31',numbers:[77,77,77]}
+  ]}}));
+  await page.goto('/'); await expect(page.locator('[data-draw-id="9"]')).toContainText('00');
+  await page.locator('.stats-nav-link[data-stats="calientes"]').evaluate(el=>el.click());
+  await expect(page.locator('#calientes-content')).toContainText('00: 1');
+  await expect(page.locator('#calientes-content')).not.toContainText('88');
+  await expect(page.locator('#calientes-content')).not.toContainText('77');
+});
+
+for (const [width,height] of [[360,800],[390,844],[412,915],[768,1024],[1366,768],[1920,1080]]) {
+  test(`adaptación ${width}x${height}`, async ({page}) => {
+    await page.setViewportSize({width,height}); await page.goto('/');
+    await expect(page.locator('[data-draw-id]')).toHaveCount(11);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    if (width===390 || width===1366) await page.screenshot({path:`artifacts/sprint03-${width}.png`,fullPage:true});
+  });
+}
+
+test('actualiza automáticamente sin llamadas externas', async ({page}) => {
+  await page.clock.install(); let calls=0;
+  await page.unroute('**/api/results/**'); await page.route('**/api/results/**', route => { if(route.request().url().endsWith('/config')) return route.fulfill({json:{min_date:'2026-01-01',max_date:'2026-12-17'}}); calls++; return route.fulfill({json:sample}); });
+  await page.goto('/'); await expect.poll(()=>calls).toBe(1); await page.clock.fastForward(60000); await expect.poll(()=>calls).toBe(2);
+});
