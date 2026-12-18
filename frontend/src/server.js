@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { contactRouter } from './contact.js';
 import express from 'express';
 import axios from 'axios';
 import cors from 'cors';
@@ -14,6 +15,7 @@ const FLASK_URL = (process.env.FLASK_URL || (process.env.VERCEL ? '' : 'http://1
 if (!FLASK_URL) throw new Error('FLASK_URL no está configurada');
 
 app.use(cors({ origin: (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(',') }));
+app.use('/api/contact', contactRouter());
 app.use(express.static(path.join(__dirname, '../public')));
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }));

@@ -1,0 +1,412 @@
+diff --git a/frontend/.env.example b/frontend/.env.example
+index e41ad0c..b54ae58 100644
+--- a/frontend/.env.example
++++ b/frontend/.env.example
+@@ -1,2 +1,7 @@
+ FLASK_URL=http://127.0.0.1:5000
+ PORT=3000
++
++# Solo en Express. Configurar por entorno.
++RESEND_API_KEY=
++CONTACT_FROM=
++CONTACT_TO=
+diff --git a/frontend/e2e/contact.spec.js b/frontend/e2e/contact.spec.js
+new file mode 100644
+index 0000000..f43041f
+--- /dev/null
++++ b/frontend/e2e/contact.spec.js
+@@ -0,0 +1,45 @@
++import { test, expect } from '@playwright/test';
++import express from 'express';
++import { fileURLToPath } from 'node:url';
++import { contactRouter } from '../src/contact.js';
++
++for (const pageName of ['advertise.html', 'pages/contacto.html']) {
++  test('Consulta sin cliente de correo — ' + pageName, async ({ page }) => {
++    const calls = [];
++    const app = express().use(express.static(fileURLToPath(new URL('../public/', import.meta.url))));
++    app.use('/api/contact', contactRouter({
++      RESEND_API_KEY: 'fake', CONTACT_FROM: 'a@example.org', CONTACT_TO: 'b@example.org'
++    }, async (_, options) => {
++      calls.push(options);
++      return calls.length === 1 ? new Response('', { status: 503 }) : Response.json({ id: 'mock' });
++    }));
++    const server = app.listen(0, '127.0.0.1');
++    try {
++      await new Promise(resolve => server.once('listening', resolve));
++      const origin = 'http://127.0.0.1:' + server.address().port;
++      await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
++      await page.goto(origin + '/' + pageName);
++      if (pageName === 'advertise.html') {
++        for (const plan of ['Banner Superior', 'Patrocinio', 'Banner Lateral']) {
++          await page.locator('[data-plan="' + plan + '"]').click();
++          await expect(page.locator('#plan')).toHaveValue(plan);
++        }
++      }
++      const form = page.locator('[data-contact]');
++      await form.locator('#nombre').fill('Ana');
++      await form.locator('[name=correo]').fill('ana@example.org');
++      await form.locator('#telefono').fill('+1 (809) 555-0123');
++      await form.locator('#mensaje').fill('Consulta');
++      await form.locator('button').click();
++      await expect(form.getByRole('status')).toContainText('No pudimos');
++      await expect(form.locator('#mensaje')).toHaveValue('Consulta');
++      await form.locator('button').click();
++      await expect(form.getByRole('status')).toContainText('Gracias');
++      await expect(form.locator('#mensaje')).toHaveValue('');
++      expect(calls).toHaveLength(2);
++      expect(calls[0].headers['Idempotency-Key']).toEqual(calls[1].headers['Idempotency-Key']);
++    } finally {
++      server.close();
++    }
++  });
++}
+diff --git a/frontend/public/advertise.html b/frontend/public/advertise.html
+index 03ba172..93fbf00 100644
+--- a/frontend/public/advertise.html
++++ b/frontend/public/advertise.html
+@@ -363,7 +363,7 @@
+               </ul>
+               <p class="plan-price">Precio: <span>A convenir</span></p>
+               <div class="plan-actions">
+-                <a href="mailto:contacto@tunumeroloteriard.com?subject=Consulta%20Banner%20Superior&body=Hola%2C%20me%20interesa%20el%20plan%20Banner%20Superior."
++                <a href="#form-contacto" data-plan="Banner Superior"
+                    class="btn-plan-email">
+                   <i class="fas fa-envelope"></i> Contactar
+                 </a>
+@@ -394,7 +394,7 @@
+               </ul>
+               <p class="plan-price">Precio: <span>A convenir</span></p>
+               <div class="plan-actions">
+-                <a href="mailto:contacto@tunumeroloteriard.com?subject=Consulta%20Patrocinio&body=Hola%2C%20me%20interesa%20el%20plan%20Patrocinio."
++                <a href="#form-contacto" data-plan="Patrocinio"
+                    class="btn-plan-email">
+                   <i class="fas fa-envelope"></i> Contactar
+                 </a>
+@@ -424,7 +424,7 @@
+               </ul>
+               <p class="plan-price">Precio: <span>A convenir</span></p>
+               <div class="plan-actions">
+-                <a href="mailto:contacto@tunumeroloteriard.com?subject=Consulta%20Banner%20Lateral&body=Hola%2C%20me%20interesa%20el%20plan%20Banner%20Lateral."
++                <a href="#form-contacto" data-plan="Banner Lateral"
+                    class="btn-plan-email">
+                   <i class="fas fa-envelope"></i> Contactar
+                 </a>
+@@ -448,36 +448,47 @@
+       <p class="adv-section-subtitle">Cuéntanos sobre tu negocio y nos pondremos en contacto</p>
+ 
+       <div class="form-wrapper">
+-        <form id="form-contacto" novalidate>
++        <form id="form-contacto" data-contact="publicidad" style="scroll-margin-top: 100px" method="post" action="/api/contact">
+ 
++          <div class="form-group-adv">
++            <label class="form-label-adv" for="plan">Plan de interés</label>
++            <select id="plan" name="plan" class="form-control-adv">
++              <option>Consulta general</option>
++              <option>Banner Superior</option>
++              <option>Patrocinio</option>
++              <option>Banner Lateral</option>
++            </select>
++          </div>
+           <div class="form-row-two">
+             <div class="form-group-adv">
+               <label class="form-label-adv" for="nombre">Nombre / Empresa *</label>
+-              <input type="text" id="nombre" class="form-control-adv" placeholder="Tu nombre o empresa" required />
++              <input type="text" id="nombre" name="nombre" maxlength="100" class="form-control-adv" placeholder="Tu nombre o empresa" required />
+             </div>
+             <div class="form-group-adv">
+               <label class="form-label-adv" for="email">Email *</label>
+-              <input type="email" id="email" class="form-control-adv" placeholder="tu@email.com" required />
++              <input type="email" id="email" name="correo" maxlength="254" class="form-control-adv" placeholder="tu@email.com" required />
+             </div>
+           </div>
+ 
+           <div class="form-group-adv">
+             <label class="form-label-adv" for="telefono">Teléfono (opcional)</label>
+-            <input type="tel" id="telefono" class="form-control-adv" placeholder="+1 (809) 000-0000" />
++            <input type="tel" id="telefono" name="telefono" maxlength="32" class="form-control-adv" placeholder="+1 (809) 000-0000" />
+           </div>
+ 
+           <div class="form-group-adv">
+             <label class="form-label-adv" for="mensaje">Mensaje / Tipo de anuncio que te interesa *</label>
+-            <textarea id="mensaje" class="form-control-adv" rows="5"
++            <textarea required id="mensaje" name="mensaje" maxlength="2000" class="form-control-adv" rows="5"
+               placeholder="Cuéntanos qué tipo de publicidad te interesa, tu presupuesto y cualquier detalle adicional..."></textarea>
+           </div>
+ 
+-          <button type="submit" class="btn-submit-adv">
++          <input hidden name="sitio" autocomplete="off" tabindex="-1" />
++      <p role="status" aria-live="polite"></p>
++      <button type="submit" class="btn-submit-adv">
+             <i class="fas fa-paper-plane"></i> Enviar consulta
+           </button>
+           <p class="form-hint mt-2">
+             <i class="fas fa-info-circle"></i>
+-            Se abrirá tu cliente de correo con la información prellenada.
++            Recibirás la respuesta en el correo que indiques.
+           </p>
+         </form>
+       </div>
+@@ -529,31 +540,6 @@
+   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+   <!-- Shared JS (theme toggle + footer year) -->
+   <script src="app.js"></script>
+-  <!-- Form submit -->
+-  <script>
+-    document.getElementById('form-contacto').addEventListener('submit', function (e) {
+-      e.preventDefault();
+-      const nombre  = document.getElementById('nombre').value.trim();
+-      const email   = document.getElementById('email').value.trim();
+-      const tel     = document.getElementById('telefono').value.trim();
+-      const mensaje = document.getElementById('mensaje').value.trim();
+-
+-      if (!nombre || !email || !mensaje) {
+-        alert('Por favor completa los campos obligatorios (*).');
+-        return;
+-      }
+-
+-      const subject = encodeURIComponent(`Consulta publicitaria — ${nombre}`);
+-      const body = encodeURIComponent(
+-        `Nombre / Empresa: ${nombre}\n` +
+-        `Email: ${email}\n` +
+-        (tel ? `Teléfono: ${tel}\n` : '') +
+-        `\nMensaje:\n${mensaje}`
+-      );
+-
+-      window.location.href = `mailto:contacto@tunumeroloteriard.com?subject=${subject}&body=${body}`;
+-    });
+-  </script>
+-
++  <script src="contact.js"></script>
+ </body>
+ </html>
+diff --git a/frontend/public/contact.js b/frontend/public/contact.js
+new file mode 100644
+index 0000000..5e7eb77
+--- /dev/null
++++ b/frontend/public/contact.js
+@@ -0,0 +1,43 @@
++(() => {
++  const form = document.querySelector('[data-contact]');
++  const status = form.querySelector('[role=status]');
++  const button = form.querySelector('button[type=submit]');
++  let previous, requestId;
++  document.querySelectorAll('[data-plan]').forEach(link => {
++    link.addEventListener('click', () => {
++      form.elements.plan.value = link.dataset.plan;
++      form.elements.nombre.focus({ preventScroll: true });
++    });
++  });
++  form.addEventListener('submit', async event => {
++    event.preventDefault();
++    if (button.disabled || !form.reportValidity()) return;
++    const data = Object.fromEntries(new FormData(form));
++    for (const key in data) data[key] = data[key].trim();
++    data.origen = form.dataset.contact;
++    const snapshot = JSON.stringify(data);
++    button.disabled = true;
++    status.textContent = 'Enviando…';
++    try {
++      if (previous !== snapshot) requestId = crypto.randomUUID();
++      previous = snapshot;
++      const response = await fetch('/api/contact', {
++        method: 'POST', headers: { 'Content-Type': 'application/json' },
++        body: JSON.stringify({ ...data, requestId }), signal: AbortSignal.timeout(12000)
++      });
++      if (response.status === 202 && (await response.json()).ok === true) {
++        previous = null;
++        form.reset();
++        status.textContent = 'Gracias. Tu consulta se envió correctamente.';
++      } else if (response.status === 429) {
++        status.textContent = 'Demasiados intentos. Espera un minuto y vuelve a intentar.';
++      } else if (response.status === 400) {
++        status.textContent = 'Revisa los campos. El teléfono debe tener 10 u 11 dígitos si lo incluyes.';
++      } else throw new Error();
++    } catch {
++      status.textContent = 'No pudimos confirmar el envío. Conservamos tus datos en el formulario para que vuelvas a intentarlo.';
++    } finally {
++      button.disabled = false;
++    }
++  });
++})();
+diff --git a/frontend/public/pages/contacto.html b/frontend/public/pages/contacto.html
+index 32ca91f..77771fd 100644
+--- a/frontend/public/pages/contacto.html
++++ b/frontend/public/pages/contacto.html
+@@ -91,31 +91,33 @@
+   </nav>
+ 
+   <!-- FORMULARIO DE CONTACTO -->
+-  <main class="container mt-5 mb-5" role="main">
++  <main style="max-width: 680px" class="container mt-5 mb-5" role="main">
+     <h1>Contáctanos</h1>
+     <p class="mb-4">Por favor, completa todos los campos obligatorios para poder ayudarte.</p>
+ 
+-    <form>
++    <form data-contact="contacto" method="post" action="/api/contact">
+       <div class="mb-3">
+         <label for="nombre" class="form-label">Nombre completo *</label>
+-        <input type="text" class="form-control" id="nombre" name="nombre" required />
++        <input type="text" class="form-control" id="nombre" name="nombre" maxlength="100" required />
+       </div>
+ 
+       <div class="mb-3">
+         <label for="telefono" class="form-label">Teléfono *</label>
+-        <input type="tel" class="form-control" id="telefono" name="telefono" required pattern="[0-9]{10,11}" />
++        <input type="tel" class="form-control" id="telefono" name="telefono" maxlength="32" required placeholder="+1 (809) 555-0123" />
+       </div>
+ 
+       <div class="mb-3">
+         <label for="correo" class="form-label">Correo electrónico *</label>
+-        <input type="email" class="form-control" id="correo" name="correo" required />
++        <input type="email" class="form-control" id="correo" name="correo" maxlength="254" required />
+       </div>
+ 
+       <div class="mb-3">
+         <label for="mensaje" class="form-label">Mensaje *</label>
+-        <textarea class="form-control" id="mensaje" name="mensaje" rows="5" required placeholder="Escribe tu mensaje aquí..."></textarea>
++        <textarea class="form-control" id="mensaje" name="mensaje" maxlength="2000" rows="5" required placeholder="Escribe tu mensaje aquí..."></textarea>
+       </div>
+ 
++      <input hidden name="sitio" autocomplete="off" tabindex="-1" />
++      <p role="status" aria-live="polite"></p>
+       <button type="submit" class="btn btn-primary">Enviar</button>
+     </form>
+   </main>
+@@ -175,5 +177,6 @@
+   <!-- Scripts -->
+   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+   <script src="../app.js"></script>
++  <script src="../contact.js"></script>
+ </body>
+ </html>
+diff --git a/frontend/src/contact.js b/frontend/src/contact.js
+new file mode 100644
+index 0000000..57604a7
+--- /dev/null
++++ b/frontend/src/contact.js
+@@ -0,0 +1,55 @@
++import express from 'express';
++
++const plans = ['Consulta general', 'Banner Superior', 'Patrocinio', 'Banner Lateral'];
++const email = /^[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
++const single = (s, max) => typeof s === 'string' && s.length <= max && !/[\x00-\x1f\x7f]/.test(s);
++
++export function contactRouter(env = process.env, send = fetch) {
++  const router = express.Router();
++  const attempts = new Map();
++  router.post('/', express.json({ limit: '16kb' }), async (req, res) => {
++    res.set('Cache-Control', 'no-store');
++    if (!req.is('application/json')) return res.sendStatus(415);
++    const { origen, nombre, correo, telefono = '', mensaje, plan, sitio, requestId } = req.body ?? {};
++    const ad = origen === 'publicidad';
++    if (sitio || !(ad ? plans.includes(plan) : origen === 'contacto' && !plan)
++        || !single(nombre, 100) || !nombre.trim()
++        || !single(correo, 254) || !email.test(correo)
++        || !single(telefono, 32) || ((!ad || telefono) &&
++          (!/^\+?[0-9 ().-]+$/.test(telefono) || !/^\d{10,11}$/.test(telefono.replace(/\D/g, ''))))
++        || typeof mensaje !== 'string' || !mensaje.trim() || mensaje.length > 2000
++        || !single(requestId, 36) || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(requestId))
++      return res.sendStatus(400);
++
++    const { RESEND_API_KEY, CONTACT_FROM, CONTACT_TO } = env;
++    if (!RESEND_API_KEY || !CONTACT_FROM || !CONTACT_TO) return res.sendStatus(503);
++
++    // Límite por instancia. Complementar en el firewall de Vercel.
++    const now = Date.now();
++    for (const [ip, row] of attempts) if (row.until <= now) attempts.delete(ip);
++    const ip = (env.VERCEL === '1' && req.get('x-vercel-forwarded-for')) || req.ip;
++    const row = attempts.get(ip) || { count: 0, until: now + 60000 };
++    if (++row.count > 5 || attempts.size >= 5000) return res.sendStatus(429);
++    attempts.set(ip, row);
++    try {
++      const response = await send('https://api.resend.com/emails', {
++        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
++        headers: { Authorization: 'Bearer ' + RESEND_API_KEY, 'Content-Type': 'application/json',
++          'Idempotency-Key': 'contact/' + requestId },
++        body: JSON.stringify({
++          from: CONTACT_FROM, to: [CONTACT_TO], reply_to: correo,
++          subject: ad ? '[TuNumeroLoteriaRD] Publicidad — ' + plan : '[TuNumeroLoteriaRD] Contacto',
++          text: ['Nombre / empresa: ' + nombre, 'Correo: ' + correo,
++            'Teléfono: ' + (telefono || 'Sin indicar'), '', mensaje].join('\n')
++        })
++      });
++      if (response.status === 429) return res.sendStatus(429);
++      if (!response.ok || !(await response.json())?.id) return res.sendStatus(502);
++      return res.status(202).json({ ok: true });
++    } catch (error) {
++      return res.sendStatus(error.name === 'TimeoutError' ? 504 : 502);
++    }
++  });
++  router.use((err, req, res, next) => res.sendStatus(err.status === 413 ? 413 : 400));
++  return router;
++}
+diff --git a/frontend/src/server.js b/frontend/src/server.js
+index b57a524..597263b 100644
+--- a/frontend/src/server.js
++++ b/frontend/src/server.js
+@@ -1,4 +1,5 @@
+ import 'dotenv/config';
++import { contactRouter } from './contact.js';
+ import express from 'express';
+ import axios from 'axios';
+ import cors from 'cors';
+@@ -14,6 +15,7 @@ const FLASK_URL = (process.env.FLASK_URL || (process.env.VERCEL ? '' : 'http://1
+ if (!FLASK_URL) throw new Error('FLASK_URL no está configurada');
+ 
+ app.use(cors({ origin: (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(',') }));
++app.use('/api/contact', contactRouter());
+ app.use(express.static(path.join(__dirname, '../public')));
+ 
+ app.get('/health', (req, res) => res.json({ status: 'ok' }));
+diff --git a/frontend/tests/contact.mjs b/frontend/tests/contact.mjs
+new file mode 100644
+index 0000000..66420d5
+--- /dev/null
++++ b/frontend/tests/contact.mjs
+@@ -0,0 +1,45 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import express from 'express';
++import request from 'supertest';
++import { contactRouter } from '../src/contact.js';
++
++const env = { RESEND_API_KEY: 'fake', CONTACT_FROM: 'from@example.org', CONTACT_TO: 'to@example.org' };
++const base = { nombre: 'Eva', telefono: '8095550123', correo: 'eva@example.org',
++  origen: 'contacto', mensaje: 'Hola', requestId: crypto.randomUUID() };
++function setup(send, config = env) {
++  const app = express().use('/api/contact', contactRouter(config, send));
++  return data => request(app).post('/api/contact').send({ ...base, ...data });
++}
++test('Solo envía al buzón configurado y permite responder al visitante', async () => {
++  let payload;
++  const post = setup(async (_, options) => {
++    payload = JSON.parse(options.body);
++    assert.equal(options.headers['Idempotency-Key'], 'contact/' + base.requestId);
++    return Response.json({ id: 'mock' });
++  });
++  await post({ to: 'other@example.org' }).expect(202);
++  assert.deepEqual(payload.to, [env.CONTACT_TO]);
++  assert.equal(payload.reply_to, base.correo);
++  await post({ origen: 'publicidad', plan: 'Patrocinio', telefono: '' }).expect(202);
++  assert.match(payload.subject, /Patrocinio/);
++});
++test('Rechaza entradas inválidas antes de enviar', async () => {
++  let calls = 0;
++  const post = setup(() => calls++);
++  for (const data of [{ sitio: 'spam' }, { correo: 'a@b.c\nBcc: a@b.c' }, { nombre: ' ' },
++    { mensaje: 'a'.repeat(2001) }, { telefono: '' }, { origen: 'publicidad', plan: 'otro' }])
++    await post(data).expect(400);
++  assert.equal(calls, 0);
++});
++test('No confirma si faltan claves, falla Resend o falta ID', async () => {
++  await setup(async () => Response.json({ id: 'x' }), {})({}).expect(503);
++  await setup(async () => Response.json({}))({}).expect(502);
++  await setup(async () => Response.json({}, { status: 403 }))({}).expect(502);
++  await setup(async () => { throw new DOMException('', 'TimeoutError'); })({}).expect(504);
++});
++test('Limita intentos por IP', async () => {
++  const post = setup(async () => Response.json({ id: 'mock' }));
++  for (let i = 0; i < 5; i++) await post({}).expect(202);
++  await post({}).expect(429);
++});
