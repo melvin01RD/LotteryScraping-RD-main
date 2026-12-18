@@ -1,5 +1,7 @@
 """Cliente de lectura para eventos de EnLoteria."""
 import os
+import math
+import random
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -17,7 +19,7 @@ class ProviderError(Exception):
 
 
 class EnLoteriaClient:
-    def __init__(self, token=None, url=None, session=None, sleep=time.sleep):
+    def __init__(self, token=None, url=None, session=None, sleep=time.sleep, jitter=random.uniform):
         self.token = token or os.getenv('ENLOTERIA_API_TOKEN', '')
         url = url or os.getenv('ENLOTERIA_API_URL', '')
         parsed = urlparse(url)
@@ -26,6 +28,14 @@ class EnLoteriaClient:
         self.base = 'https://enloteria.com/api/v1'
         self.session = session or requests.Session()
         self.sleep = sleep
+        self.jitter = jitter
+        try:
+            self.timeout = (float(os.getenv('ENLOTERIA_CONNECT_TIMEOUT', '3.05')),
+                            float(os.getenv('ENLOTERIA_READ_TIMEOUT', '10')))
+            if any(not math.isfinite(value) or value <= 0 or value > 60 for value in self.timeout):
+                raise ValueError()
+        except ValueError:
+            raise ProviderError('Timeout del proveedor inválido') from None
         self.last_request = None
 
     def _get(self, path, params=None, etag=None):
@@ -41,11 +51,11 @@ class EnLoteriaClient:
             self.last_request = time.monotonic()
             try:
                 response = self.session.get(self.base + path, params=params, headers=headers,
-                                            timeout=(3.05, 10), allow_redirects=False)
+                                            timeout=self.timeout, allow_redirects=False)
             except requests.RequestException:
                 if attempt == 2:
                     raise ProviderError('Fallo de conexión con el proveedor') from None
-                self.sleep(2 ** attempt)
+                self.sleep(2 ** attempt + self.jitter(0, 0.25))
                 continue
             if response.status_code == 304:
                 return None, response.headers.get('ETag', etag)
@@ -57,8 +67,8 @@ class EnLoteriaClient:
                     try:
                         wait = (parsedate_to_datetime(retry) - datetime.now(timezone.utc)).total_seconds()
                     except (ValueError, TypeError, OverflowError):
-                        wait = 2 ** attempt
-                if wait > 60:
+                        wait = 2 ** attempt + self.jitter(0, 0.25)
+                if not math.isfinite(wait) or wait > 60:
                     raise ProviderError('Retry-After supera el máximo de espera')
                 self.sleep(max(0, wait))
                 continue
@@ -70,7 +80,9 @@ class EnLoteriaClient:
                 raise ProviderError('JSON del proveedor inválido') from None
             if not isinstance(data, dict) or not isinstance(data.get('events'), list):
                 raise ProviderError('Estructura del proveedor inválida')
-            data['events'] = [event for event in data['events'] if isinstance(event, dict) and event.get('test') is not True]
+            if any(not isinstance(event, dict) for event in data['events']):
+                raise ProviderError('Evento del proveedor inválido')
+            data['events'] = [event for event in data['events'] if event.get('test') is not True]
             return data, response.headers.get('ETag')
 
     def recent(self, etag=None):
@@ -86,8 +98,12 @@ class EnLoteriaClient:
             if data is None or not isinstance(data.get('has_more'), bool):
                 raise ProviderError('Paginación inválida')
             next_cursor = data.get('next_cursor')
+            if next_cursor is not None and (isinstance(next_cursor, bool) or not isinstance(next_cursor, (str, int)) or not str(next_cursor)):
+                raise ProviderError('Cursor inválido')
             if data['has_more'] and (next_cursor is None or str(next_cursor) in seen):
                 raise ProviderError('Cursor ausente o repetido')
+            if not data['has_more'] and next_cursor is None and (data['events'] or cursor is None):
+                raise ProviderError('Cursor final ausente')
             yield data
             if not data['has_more']:
                 return

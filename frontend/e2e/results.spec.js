@@ -43,6 +43,42 @@ test('fallo temporal conserva resultados y refresh manual', async ({page}) => {
   await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
 });
 
+test('recupera la conexión sin perder el resultado anterior', async ({page}) => {
+  await page.goto('/'); await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+  await page.unroute('**/api/results/**'); let attempts=0;
+  await page.route('**/api/results/**', route => {
+    attempts++;
+    return attempts===1 ? route.fulfill({status:503,json:{error:'unavailable'}}) : route.fulfill({json:sample});
+  });
+  await page.locator('#btn-refresh').click();
+  await expect(page.locator('#global-error')).toContainText('temporalmente indisponible');
+  await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+  await page.locator('#btn-refresh').click();
+  await expect(page.locator('#global-error')).toBeHidden();
+  await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+  expect(attempts).toBe(2);
+});
+
+test('respuesta lenta no sobrescribe una fecha elegida después', async ({page}) => {
+  await page.unroute('**/api/results/**');
+  await page.route('**/api/results/**', async route => {
+    const url=route.request().url();
+    if(url.endsWith('/config')) return route.fulfill({json:{min_date:'2026-01-01'}});
+    if(url.endsWith('/date/2026-03-13')) {
+      await new Promise(resolve=>setTimeout(resolve,1200));
+      return route.fulfill({json:{date:'2026-03-13',results:[{lottery_id:'13',draw_name:'Lotería Nacional',draw_date:'2026-03-13',numbers:[1,2,3]}]}});
+    }
+    return route.fulfill({json:sample});
+  });
+  await page.goto('/'); await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+  await page.locator('#fecha-picker').fill('2026-03-13');
+  await page.locator('#fecha-picker').fill('2026-03-14');
+  await expect(page.locator('#hero-title')).toContainText('14/03/2026');
+  await page.waitForTimeout(1500);
+  await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+  await expect(page.locator('#fecha-picker')).toHaveValue('2026-03-14');
+});
+
 test('modo claro persiste', async ({page}) => { await page.goto('/'); await page.locator('#toggleDarkMode').click(); await expect(page.locator('body')).toHaveClass(/light-mode/); await page.reload(); await expect(page.locator('body')).toHaveClass(/light-mode/); });
 
 test('estadísticas excluyen internacionales y resultados de 2025', async ({page}) => {
@@ -72,4 +108,24 @@ test('actualiza automáticamente sin llamadas externas', async ({page}) => {
   await page.clock.install(); let calls=0;
   await page.unroute('**/api/results/**'); await page.route('**/api/results/**', route => { if(route.request().url().endsWith('/config')) return route.fulfill({json:{min_date:'2026-01-01',max_date:'2026-12-17'}}); calls++; return route.fulfill({json:sample}); });
   await page.goto('/'); await expect.poll(()=>calls).toBe(1); await page.clock.fastForward(60000); await expect.poll(()=>calls).toBe(2);
+});
+
+test('un resultado nuevo aparece en el ciclo automático sin perder los anteriores', async ({page}) => {
+  await page.clock.install(); let calls=0;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const current={...sample,date:today,results:sample.results.map(row=>({...row,draw_date:today}))};
+  await page.unroute('**/api/results/**');
+  await page.route('**/api/results/**', route => {
+    if(route.request().url().endsWith('/config')) return route.fulfill({json:{min_date:'2026-01-01'}});
+    calls++;
+    const data = calls===1 ? current : {...current, results:[...current.results,
+      {lottery_id:'1',draw_name:'La Primera Día',draw_date:today,numbers:[4,5,6]}]};
+    return route.fulfill({json:data});
+  });
+  await page.goto('/'); await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+  await expect(page.locator('[data-draw-id="1"]')).toContainText('Sin información');
+  await page.clock.fastForward(60000);
+  await expect(page.locator('[data-draw-id="1"]')).toContainText('04');
+  await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+  await expect(page.locator('[data-draw-id]')).toHaveCount(11);
 });

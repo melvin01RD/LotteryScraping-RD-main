@@ -193,3 +193,80 @@ def test_dry_run_does_not_write(populated, monkeypatch):
     assert cli.main()==0
     assert db.sync_info()==('unknown',None)
     assert db.get_results_by_date('2027-01-01')[0]['numbers']==[8,8,8]
+
+
+def test_backfill_is_idempotent_and_visible_without_advancing_worker(populated):
+    from scripts.backfill_enloteria import collect, save_batch
+    provider = Mock()
+    provider.pages.return_value = [{'events': [event(1), event(2)]}]
+    counts, rows = collect(provider, date(2027, 1, 1), date(2027, 1, 1))
+    assert counts['mapped'] == 2
+    assert save_batch(rows)['drawing.published'] == 2
+    assert save_batch(rows)['duplicate'] == 2
+    assert db.get_results_by_date('2027-01-01')[0]['numbers'] == [0, 1, 9]
+    assert db.sync_info() == ('unknown', None)
+
+
+def test_equal_timestamp_events_have_deterministic_order(populated):
+    provider = Mock()
+    later_id = event(2, 'updated', '22')
+    earlier_id = event(1, 'updated', '11')
+    earlier_id['created_at'] = later_id['created_at']
+    provider.pages.return_value = [{'events': [later_id, earlier_id]}]
+    counts = synchronize(provider)
+    assert counts['older'] == 1
+    assert db.get_results_by_date('2027-01-01')[0]['numbers'] == [22, 1, 9]
+
+
+def test_provider_cursor_commits_and_resumes_atomically(populated):
+    provider = Mock()
+    provider.pages.return_value = [{'events': [event(1)], 'next_cursor': 'cursor-1'}]
+    assert synchronize(provider)['drawing.published'] == 1
+    assert 'since_time' in provider.pages.call_args.kwargs
+    with db.get_connection() as connection, connection.cursor() as cur:
+        cur.execute("SELECT synchronization_cursor,last_synced_at FROM enloteria_sync_state WHERE provider='enloteria'")
+        state = cur.fetchone()
+    assert state['synchronization_cursor'] == 'cursor-1'
+    provider.pages.return_value = [{'events': [event(1)], 'next_cursor': 'cursor-2'}]
+    assert synchronize(provider)['duplicate'] == 1
+    assert provider.pages.call_args.kwargs == {'cursor': 'cursor-1'}
+    with db.get_connection() as connection, connection.cursor() as cur:
+        cur.execute("SELECT synchronization_cursor,last_synced_at FROM enloteria_sync_state WHERE provider='enloteria'")
+        saved = cur.fetchone()
+    assert saved['synchronization_cursor'] == 'cursor-2'
+    def incomplete(**_):
+        yield {'events': [event(2, 'updated', '44')], 'next_cursor': 'cursor-3'}
+        raise ProviderError('offline')
+    provider.pages.side_effect = incomplete
+    with pytest.raises(ProviderError):
+        synchronize(provider)
+    with db.get_connection() as connection, connection.cursor() as cur:
+        cur.execute("SELECT synchronization_cursor,last_synced_at FROM enloteria_sync_state WHERE provider='enloteria'")
+        assert cur.fetchone() == saved
+    assert db.get_results_by_date('2027-01-01')[0]['numbers'] == [0, 1, 9]
+
+
+@pytest.mark.parametrize('failure', ['timeout', '429', '500'])
+def test_provider_failure_keeps_committed_cursor_and_results(populated, failure):
+    import requests
+    from services.enloteria_client import EnLoteriaClient
+    from .test_enloteria_services import response
+
+    initial = Mock()
+    initial.pages.return_value = [{'events': [event(1)], 'next_cursor': 'cursor-1'}]
+    synchronize(initial)
+    with db.get_connection() as connection, connection.cursor() as cur:
+        cur.execute("SELECT synchronization_cursor,last_synced_at FROM enloteria_sync_state WHERE provider='enloteria'")
+        saved = cur.fetchone()
+    session = Mock()
+    session.get.side_effect = ([requests.Timeout()] * 3 if failure == 'timeout' else
+                               [response(int(failure), headers={'Retry-After': '0'}) for _ in range(3)])
+    provider = EnLoteriaClient('test-token', 'https://enloteria.com/api/v1', session=session,
+                               sleep=lambda _: None, jitter=lambda *_: 0)
+    with pytest.raises(ProviderError):
+        synchronize(provider)
+    assert session.get.call_count == 3
+    with db.get_connection() as connection, connection.cursor() as cur:
+        cur.execute("SELECT synchronization_cursor,last_synced_at FROM enloteria_sync_state WHERE provider='enloteria'")
+        assert cur.fetchone() == saved
+    assert db.get_results_by_date('2027-01-01')[0]['numbers'] == [0, 1, 9]

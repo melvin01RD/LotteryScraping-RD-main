@@ -20,3 +20,4 @@ def test_read_sets_transaction_local_timeout_before_select():
     calls = cursor.execute.call_args_list
     assert calls[0].args[0] == "SET LOCAL statement_timeout = '5s'"
     assert 'SELECT' in calls[1].args[0]
+    connection.close.assert_called_once()

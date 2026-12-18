@@ -1,15 +1,20 @@
 """
-Tests de integración reales — backend Flask + Neon PostgreSQL.
-Sin mocks: golpean Flask en http://localhost:5000 y la BD real.
+Tests HTTP de lectura contra Flask y la base configurada en ese proceso.
+LOTTERY_INTEGRATION_BASE_URL permite seleccionar un servidor local de QA.
 
 Prerequisito: Flask debe estar corriendo con el código actual.
   cd backend && python app.py
 """
 
+import os
+from urllib.parse import urlsplit
+
 import pytest
 import requests
 
-BASE_URL = "http://localhost:5000"
+BASE_URL = os.getenv('LOTTERY_INTEGRATION_BASE_URL', 'http://localhost:5000').rstrip('/')
+if urlsplit(BASE_URL).scheme != 'http' or urlsplit(BASE_URL).hostname not in ('localhost', '127.0.0.1', '::1'):
+    raise ValueError('Las pruebas de integración requieren un servidor local')
 
 VALID_SOURCES = {"database", "scraping"}
 REQUIRED_RESULT_FIELDS = {"lottery_id", "draw_name", "draw_date", "numbers", "extra"}
@@ -26,6 +31,8 @@ def flask_running():
         r = requests.get(f"{BASE_URL}/api/results/today", timeout=5)
         r.raise_for_status()
     except Exception as exc:
+        if os.getenv('LOTTERY_INTEGRATION_BASE_URL'):
+            pytest.fail('El servidor de integración configurado no responde')
         pytest.skip(f"Flask no está corriendo en {BASE_URL} — {exc}")
 
 
@@ -140,17 +147,16 @@ class TestIntegrationInvalidDate:
 
 
 # ─────────────────────────────────────────────
-# Caché: segunda llamada a /today → source "database"
+# Lectura repetida de /today → source "database"
 # ─────────────────────────────────────────────
 
 class TestIntegrationCache:
     """
-    La primera llamada a /api/results/today guarda en BD.
-    La segunda debe leer desde BD y retornar source="database".
+    Dos llamadas de lectura no deben depender de una escritura o scraping.
     """
 
     def test_second_call_source_is_database(self):
-        # Primera llamada (puede ser scraping si la BD estaba vacía)
+        # Ambas llamadas son lecturas del servicio local configurado.
         requests.get(f"{BASE_URL}/api/results/today", timeout=10)
 
         # Segunda llamada: los datos ya están en BD
