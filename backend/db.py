@@ -5,6 +5,7 @@ Usar con Neon PostgreSQL
 
 import os
 import json
+from contextlib import closing
 import psycopg2
 import psycopg2.extras
 from datetime import datetime, timedelta
@@ -38,7 +39,7 @@ def public_table():
 def sync_info():
     if public_table() == 'lottery_results':
         return 'unknown', None
-    with get_connection() as conn, conn.cursor() as cur:
+    with closing(get_connection()) as connection, connection as conn, conn.cursor() as cur:
         limit_statement_time(cur)
         cur.execute("""SELECT last_synced_at, now()-last_synced_at > interval '15 minutes' AS stale
                        FROM enloteria_sync_state WHERE provider='enloteria'""")
@@ -55,7 +56,7 @@ def get_results_by_date(date_str: str):
     """
     if not allowed_date(date.fromisoformat(date_str)):
         return []
-    with get_connection() as conn:
+    with closing(get_connection()) as connection, connection as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
             cur.execute(f"""
@@ -74,7 +75,7 @@ def get_latest_results():
     Retorna los resultados más recientes de cada sorteo.
     Usado para la pantalla principal.
     """
-    with get_connection() as conn:
+    with closing(get_connection()) as connection, connection as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
             cur.execute(f"""
@@ -108,7 +109,7 @@ def save_results(results: list, source: str = 'daily_job'):
         return 0
 
     saved = 0
-    with get_connection() as conn:
+    with closing(get_connection()) as connection, connection as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
             for r in results:
@@ -136,7 +137,7 @@ def search_number_in_results(number: int, months_back: int = 3):
     Usado por la feature 'Consultar Números'.
     """
     since = business_date() - timedelta(days=months_back * 30)
-    with get_connection() as conn:
+    with closing(get_connection()) as connection, connection as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
             cur.execute(f"""
@@ -153,7 +154,7 @@ def search_number_in_results(number: int, months_back: int = 3):
 
 def date_exists_in_db(date_str: str) -> bool:
     """Verifica si ya tenemos datos para una fecha específica."""
-    with get_connection() as conn:
+    with closing(get_connection()) as connection, connection as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
             cur.execute(f"""
@@ -179,7 +180,7 @@ def archive_and_cleanup(months_to_keep: int = 12):
     cutoff = datetime.combine(min(business_date() - timedelta(days=months_to_keep * 30),
                                   bounds()[0]), datetime.min.time())
 
-    with get_connection() as conn:
+    with closing(get_connection()) as connection, connection as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
 

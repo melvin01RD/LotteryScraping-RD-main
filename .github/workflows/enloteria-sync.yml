@@ -1,0 +1,39 @@
+name: Sincronización EnLoteria
+
+on:
+  schedule:
+    # UTC, cada diez minutos; el calendario de sorteos usa hora dominicana.
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: enloteria-production-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Desactivado hasta que el propietario configure explícitamente la variable.
+    if: ${{ vars.ENLOTERIA_SYNC_ENABLED == 'true' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      ENLOTERIA_API_TOKEN: ${{ secrets.ENLOTERIA_API_TOKEN }}
+      ENLOTERIA_API_URL: https://enloteria.com/api/v1
+      RESULTS_COUNTRY: DO
+      RESULTS_START_YEAR: '2026'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verificar configuración
+        run: |
+          test -n "$DATABASE_URL" && test -n "$ENLOTERIA_API_TOKEN" || { echo 'Faltan secretos del sincronizador'; exit 1; }
+      - name: Instalar dependencias
+        run: python -m pip install -r backend/requirements.txt
+      - name: Sincronizar
+        run: python backend/scripts/sync_enloteria.py --apply --days 7
