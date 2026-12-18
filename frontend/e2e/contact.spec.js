@@ -61,7 +61,7 @@ for (const pageName of ['advertise.html', 'pages/contacto.html']) {
           await expect(page.locator('[data-contact]')).toBeVisible();
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
           if (pageName === 'advertise.html') {
-            await expect(page.locator('.btn-plan-wa')).toHaveCount(3);
+            await expect(page.locator('[data-plan]')).toHaveCount(3);
             for (const plan of ['Banner Superior', 'Patrocinio', 'Banner Lateral']) {
               await page.locator(`[data-plan="${plan}"]`).click();
               await expect(page.locator('#plan')).toHaveValue(plan);

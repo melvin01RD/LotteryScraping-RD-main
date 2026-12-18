@@ -11,11 +11,11 @@ import hmac
 import logging
 import threading
 import time
-from zoneinfo import ZoneInfo
+import result_scope
 import requests
-from result_scope import ACTIVE_DRAWS, RESULTS_YEAR, RESULTS_COUNTRY, allowed_date, bounds, default_date
+from result_scope import ACTIVE_DRAWS, RESULTS_COUNTRY, allowed_date, bounds, default_date
 from db import (
-    get_connection,
+    get_connection, sync_info,
     limit_statement_time,
     get_results_by_date,
     save_results,
@@ -29,7 +29,7 @@ class SourceError(Exception):
     pass
 
 def business_date():
-    return datetime.datetime.now(ZoneInfo('America/Santo_Domingo')).date()
+    return result_scope.business_date()
 
 def fetch_blocks(path, search_date=None):
     try:
@@ -160,9 +160,9 @@ port = int(os.environ.get("PORT", 5000))
 @app.route('/api/results/config')
 def results_config():
     minimum, maximum = bounds()
-    return jsonify({'year': RESULTS_YEAR, 'country': RESULTS_COUNTRY,
+    return jsonify({'year': maximum.year, 'country': RESULTS_COUNTRY,
                     'min_date': minimum.isoformat(), 'max_date': maximum.isoformat(),
-                    'default_date': default_date().isoformat() if default_date() else None})
+                    'default_date': maximum.isoformat() if maximum >= minimum else None})
 
 @app.before_request
 def scoped_legacy_results():
@@ -479,25 +479,24 @@ def scrape_for_date(date_str):
 def results_by_date(date_str):
     """
     GET /api/results/date/2025-03-11
-    1. Busca en BD (rápido)
-    2. Si no hay → scraping bajo demanda
-    3. Si scraping falla → error claro
+    Consulta de solo lectura. El trabajador actualiza la base independientemente.
     """
     try:
         requested_date = datetime.datetime.strptime(date_str, '%Y-%m-%d')
     except ValueError:
         return jsonify({"error": "Formato de fecha inválido. Usa YYYY-MM-DD"}), 400
 
-    days_ago = (business_date() - requested_date.date()).days
+    local_day = business_date()
+    days_ago = (local_day - requested_date.date()).days
 
-    if not allowed_date(requested_date.date()):
+    if not allowed_date(requested_date.date(), local_day):
         return jsonify({'error': 'date_out_of_range'}), 400
 
     if days_ago < 0:
         return jsonify({"error": "No se pueden consultar fechas futuras"}), 400
 
     if days_ago == 0:
-        return results_today()
+        return results_today(local_day)
 
     try:
         results = [row for row in get_results_by_date(date_str) if ACTIVE_DRAWS.get(str(row.get('lottery_id'))) == row.get('draw_name')]
@@ -514,15 +513,16 @@ def results_by_date(date_str):
 # ============================================================
 
 @app.route('/api/results/today')
-def results_today():
-    day = default_date()
+def results_today(local_day=None):
+    day = default_date(local_day)
     if day is None:
         return jsonify({'error': 'date_out_of_range'}), 400
     today_str = day.isoformat()
     try:
         results = [row for row in get_results_by_date(today_str) if ACTIVE_DRAWS.get(str(row.get('lottery_id'))) == row.get('draw_name')]
+        status, updated = sync_info()
         return jsonify({"date": today_str, "source": "database", "results": results,
-                        "refresh_status": "unknown", "last_updated": None})
+                        "refresh_status": status, "last_updated": updated})
     except Exception:
         return jsonify({"error": "database_unavailable", "date": today_str}), 503
 

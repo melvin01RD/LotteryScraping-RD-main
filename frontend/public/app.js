@@ -13,7 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
   ];
   const grid = document.querySelector('main.main-content > .row'), picker = $('fecha-picker'), error = $('global-error');
   const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  let minDate='2026-01-01', maxDate=()=>today()<'2026-12-31'?today():'2026-12-31';
+  let minDate='2026-01-01', maxDate=today, lastDay=today();
   const permitted=()=>maxDate()>=minDate;
   const defaultDate=()=>permitted()?maxDate():null;
   const shift = (date, days) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); };
@@ -31,7 +31,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function mode(value) { document.body.classList.toggle('light-mode',value==='light'); if ($('toggleDarkMode')) { $('toggleDarkMode').textContent=value==='light'?'☾':'☀'; $('toggleDarkMode').setAttribute('aria-label',value==='light'?'Modo oscuro':'Modo claro'); } }
   mode(localStorage.getItem('color-mode') || 'dark');
   $('toggleDarkMode')?.addEventListener('click',()=>{ const v=document.body.classList.contains('light-mode')?'dark':'light'; localStorage.setItem('color-mode',v); mode(v); });
-  if ($('footer-year')) $('footer-year').textContent=new Date().getFullYear();
+  if ($('footer-year')) $('footer-year').textContent=today().slice(0,4);
   document.querySelectorAll('.nav-scroll[data-target]').forEach(a=>a.addEventListener('click',e=>{ const target=$(a.dataset.target); if(target){e.preventDefault();target.scrollIntoView({behavior:'smooth'});} }));
   function render(results, payload={}) {
     if (!grid) return;
@@ -49,7 +49,7 @@ document.addEventListener('DOMContentLoaded', () => {
       card.append(header,body); col.append(card); grid.append(col);
     }
   }
-  async function fetchDate(date){ const response=await fetch(date===today()?'/api/results/today':`/api/results/date/${encodeURIComponent(date)}`); if(!response.ok){const e=new Error('HTTP');e.status=response.status;throw e;} return response.json(); }
+  async function fetchDate(date){ const response=await fetch(date===today()?'/api/results/today':`/api/results/date/${encodeURIComponent(date)}`,{cache:'no-store'}); if(!response.ok){const e=new Error('HTTP');e.status=response.status;throw e;} return response.json(); }
   async function load(date,silent=false){
     if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<minDate||date>maxDate()){if(error){error.textContent='Selecciona una fecha dentro del período disponible.';error.hidden=false;}return;}
     if(inFlight?.date===date)return inFlight.promise;
@@ -65,9 +65,28 @@ document.addEventListener('DOMContentLoaded', () => {
   $('btn-hoy')?.addEventListener('click',()=>select(defaultDate())); $('btn-ayer')?.addEventListener('click',()=>select(shift(defaultDate()||minDate,-1)));
   $('btn-anterior')?.addEventListener('click',()=>select(shift(selected,-1))); $('btn-siguiente')?.addEventListener('click',()=>select(shift(selected,1)));
   $('btn-refresh')?.addEventListener('click',()=>load(selected,true));
-  setInterval(()=>{if(!document.hidden&&selected===today())load(selected,true);},60000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&selected===today())load(selected,true);});
-  if(grid) fetch('/api/results/config').then(r=>r.ok?r.json():null).then(config=>{if(config?.min_date&&config?.max_date){minDate=config.min_date;const cap=config.max_date;maxDate=()=>cap;} selected=defaultDate();select(selected);}).catch(()=>select(selected));
+  function refreshDay(){
+    if(document.hidden || !grid) return;
+    const day=today();
+    if(day!==lastDay){
+      const follow=selected===lastDay;
+      lastDay=day;
+      if(picker) picker.max=day;
+      if(prior) prior.max=day;
+      if($('footer-year')) $('footer-year').textContent=day.slice(0,4);
+      if(follow){ select(day); return; }
+    }
+    if(selected===day) load(day,true);
+  }
+  setInterval(refreshDay,60000);
+  document.addEventListener('visibilitychange',refreshDay);
+  if(grid) fetch('/api/results/config',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(config=>{
+    if(config?.min_date) minDate=config.min_date;
+    const follow=selected===lastDay;
+    lastDay=today();
+    if(prior) prior.min=minDate;
+    select(follow || selected<minDate ? defaultDate() : selected);
+  }).catch(()=>select(defaultDate()));
   const inputs=['num1','num2','num3'].map($).filter(Boolean);
   inputs.forEach((input,i)=>input.addEventListener('input',()=>{input.value=input.value.replace(/\D/g,'').slice(0,2);if(input.value.length===2)inputs[i+1]?.focus();}));
   $('btn-consultar')?.addEventListener('click',()=>{const target=$('consultar-resultados');if(!target)return;target.replaceChildren();const query=inputs.map(i=>i.value).filter(Boolean).map(num);

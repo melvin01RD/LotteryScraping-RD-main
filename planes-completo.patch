@@ -1,0 +1,731 @@
+diff --git a/frontend/e2e/contact.spec.js b/frontend/e2e/contact.spec.js
+index 2fa91ad..353d1ec 100644
+--- a/frontend/e2e/contact.spec.js
++++ b/frontend/e2e/contact.spec.js
+@@ -28,7 +28,8 @@ for (const pageName of ['advertise.html', 'pages/contacto.html']) {
+       const form = page.locator('[data-contact]');
+       await form.locator('#nombre').fill('Ana');
+       await form.locator('[name=correo]').fill('ana@example.org');
+-      await form.locator('#telefono').fill('+1 (809) 555-0123');
++      if (pageName === 'advertise.html') await form.locator('[name=condiciones]').check();
++      else await form.locator('#telefono').fill('+1 (809) 555-0123');
+       await form.locator('#mensaje').fill('Consulta');
+       await form.locator('button').click();
+       await expect(form.getByRole('status')).toContainText('No pudimos');
+@@ -61,7 +62,7 @@ for (const pageName of ['advertise.html', 'pages/contacto.html']) {
+           await expect(page.locator('[data-contact]')).toBeVisible();
+           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+           if (pageName === 'advertise.html') {
+-            await expect(page.locator('.btn-plan-wa')).toHaveCount(3);
++            await expect(page.locator('.btn-plan-wa')).toHaveCount(0);
+             for (const plan of ['Banner Superior', 'Patrocinio', 'Banner Lateral']) {
+               await page.locator(`[data-plan="${plan}"]`).click();
+               await expect(page.locator('#plan')).toHaveValue(plan);
+diff --git a/frontend/e2e/espacios.spec.js b/frontend/e2e/espacios.spec.js
+new file mode 100644
+index 0000000..39c4ea5
+--- /dev/null
++++ b/frontend/e2e/espacios.spec.js
+@@ -0,0 +1,49 @@
++import { test, expect } from '@playwright/test';
++
++const oferta = { marca:'Prueba', inicio:'2026-12-17', fin:'2026-12-17', url:'https://example.org/',
++  imagen:'marca.png', movil:'compacta.png', alt:'Prueba de campaña' };
++
++test.beforeEach(async ({ page }) => {
++  await page.clock.setFixedTime(new Date('2026-12-18T02:00:00Z'));
++  await page.route('**/api/results/**', route => route.fulfill({ json:{results:[]} }));
++});
++for (const [tipo, plan] of Object.entries({superior:'Banner Superior', lateral:'Banner Lateral', patrocinio:'Patrocinio'})) {
++  test('Cotizar ' + plan, async ({page}) => {
++    await page.setViewportSize({width:1280,height:900});
++    await page.goto('/');
++    await expect(page.locator('[data-draw-id]')).toHaveCount(11);
++    await page.locator('[data-espacio="' + tipo + '"] a').click();
++    await expect(page.locator('#plan')).toHaveValue(plan);
++    await expect(page.locator('#form-contacto')).toBeInViewport();
++  });
++}
++test('Móvil sin lateral ni desbordamiento', async ({page}) => {
++  await page.setViewportSize({width:360,height:780});
++  await page.goto('/');
++  await expect(page.locator('[data-espacio=lateral]')).toBeHidden();
++  await expect(page.locator('[data-espacio=superior] a')).toHaveCSS('height','50px');
++  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
++});
++test('Campaña vigente en RD, recurso ausente y destino inválido', async ({page}) => {
++  await page.route('**/campanas.js', route => route.fulfill({ contentType:'application/javascript',
++    body:'window.campanasRD=' + JSON.stringify({superior:oferta,lateral:{...oferta,url:'javascript:alert(1)'},patrocinio:oferta}) }));
++  await page.route('**/creativos/**', route => route.fulfill({status:404,body:''}));
++  await page.goto('/');
++  await expect(page.locator('[data-espacio=patrocinio] a')).toHaveAttribute('rel',/sponsored/);
++  await expect(page.locator('.oferta-rd')).toHaveCount(2);
++  await page.clock.setFixedTime(new Date('2026-12-18T04:01:00Z'));
++  await page.reload();
++  await expect(page.locator('.oferta-rd')).toHaveCount(3);
++});
++test('El banner cambia de imagen al pasar a móvil', async ({page}) => {
++  await page.route('**/campanas.js', route => route.fulfill({ contentType:'application/javascript',
++    body:'window.campanasRD=' + JSON.stringify({superior:oferta}) }));
++  await page.route('**/creativos/**', route => route.fulfill({contentType:'image/png',
++    body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')}));
++  await page.setViewportSize({width:1280,height:800});
++  await page.goto('/');
++  const img = page.locator('[data-espacio=superior] img');
++  await expect.poll(() => img.evaluate(el => el.currentSrc)).toContain('/marca.png');
++  await page.setViewportSize({width:390,height:800});
++  await expect.poll(() => img.evaluate(el => el.currentSrc)).toContain('/compacta.png');
++});
+diff --git a/frontend/public/advertise.html b/frontend/public/advertise.html
+index b116d89..f29d1b3 100644
+--- a/frontend/public/advertise.html
++++ b/frontend/public/advertise.html
+@@ -4,12 +4,12 @@
+   <meta charset="UTF-8" />
+   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+   <title>Anúnciate con Nosotros — LoteríasRD</title>
+-  <meta name="description" content="Llega a miles de dominicanos diariamente. Opciones de publicidad en LoteríasRD, la plataforma de resultados de lotería más visitada.">
++  <meta name="description" content="Consulta formatos y solicita una cotización para anunciar tu marca en TuNumeroLoteriaRD.">
+   <meta name="robots" content="index, follow">
+   <link rel="canonical" href="https://www.loteriasdominicanas.app/advertise.html">
+   <meta property="og:type" content="website">
+   <meta property="og:title" content="Anúnciate con Nosotros — LoteríasRD">
+-  <meta property="og:description" content="Llega a miles de dominicanos diariamente con tu anuncio.">
++  <meta property="og:description" content="Elige un espacio publicitario para tu negocio.">
+   <meta property="og:url" content="https://www.loteriasdominicanas.app/advertise.html">
+ 
+   <!-- Google Fonts -->
+@@ -23,137 +23,33 @@
+ 
+   <style>
+     /* ── Hero ── */
+-    .adv-hero {
+-      padding: 5rem 0 4rem;
+-      background: linear-gradient(135deg, #1e1b4b 0%, #4c1d95 50%, #1e293b 100%);
+-      text-align: center;
++    .comercial { max-width: 1000px; padding-block: 3rem; }
++    .comercial section, #form-contacto { scroll-margin-top: 90px; }
++    .comercial h1, .comercial h2 { font-weight: 800; letter-spacing: -.035em; }
++    .comercial h1 { font-size: clamp(1.8rem,4vw,2.55rem); }
++    .comercial p { color: var(--text-secondary); }
++    .comercial .paso { font-size:.75rem; font-weight:800; letter-spacing:.12em; color:var(--gold); }
++    .light-mode .comercial .paso { color:#874500; }
++    .comercial table, .comercial form { background:var(--bg-card); border:1px solid var(--border-color); border-radius:18px; overflow:hidden; margin-top:1.6rem; }
++    .comercial table { table-layout:fixed; width:100%; border-collapse:separate; border-spacing:0; font-size:.95rem; }
++    .comercial :is(th,td) { padding:1rem; text-align:center; border-bottom:1px solid var(--border-color); overflow-wrap:anywhere; }
++    .comercial tr:last-child > * { border-bottom:none; }
++    .comercial tr > :first-child { text-align:left; width:18%; }
++    .comercial thead { background:#182842; color:white; }
++    .comercial thead th { padding-block:1.4rem; }
++    .comercial .btn-plan { display:block; background:var(--gold); color:#121a2d; text-decoration:none; border-radius:10px; padding:12px 0; font-weight:750; }
++    .comercial .btn-plan:is(:hover,[aria-current=true]) { background:#71e7c2; }
++    .comercial form { padding:clamp(16px,4vw,36px); }
++    .comercial summary { font-weight:650; margin-bottom:12px; }
++    .acepto { display:flex; align-items:baseline; gap:10px; font-size:.92rem; }
++    .acepto input { flex-shrink:0; height:17px; width:17px; }
++    @media(max-width:600px) {
++      .comercial :is(th,td) { padding:12px 3px; font-size:.77rem; }
++      .comercial tr > :first-child { width:22%; }
++      .comercial tbody tr:last-child th { font-size:0; }
++      .comercial tbody tr:last-child th::after { content:"Plan"; font-size:.77rem; }
+     }
+-    .adv-hero .hero-title  { font-size: clamp(2rem, 5vw, 3rem); margin-bottom: 0.75rem; }
+-    .adv-hero .hero-subtitle {
+-      font-size: 1.05rem;
+-      max-width: 560px;
+-      margin: 0 auto 2rem;
+-      color: rgba(255,255,255,0.75);
+-    }
+-    .adv-cta {
+-      display: inline-flex;
+-      align-items: center;
+-      gap: 0.5rem;
+-      background: var(--gold);
+-      color: #0f172a;
+-      font-weight: 700;
+-      padding: 0.8rem 2rem;
+-      border-radius: 12px;
+-      text-decoration: none;
+-      font-size: 1rem;
+-      transition: background-color 0.2s;
+-    }
+-    .adv-cta:hover { background: var(--gold-light); color: #0f172a; }
+-
+-    /* ── Sections ── */
+-    .adv-section { padding: 3.5rem 0; }
+-    .adv-section + .adv-section { border-top: 1px solid var(--border-color); }
+-    .adv-section-title {
+-      font-size: 1.55rem;
+-      font-weight: 800;
+-      color: var(--text-primary);
+-      margin-bottom: 0.35rem;
+-      letter-spacing: -0.02em;
+-    }
+-    .adv-section-subtitle { color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 2rem; }
+-
+-    /* ── Stat cards ── */
+-    .stat-card {
+-      background: var(--bg-card);
+-      border: 1px solid var(--border-color);
+-      border-radius: 16px;
+-      padding: 2rem 1.5rem;
+-      text-align: center;
+-      height: 100%;
+-      transition: transform 0.2s, box-shadow 0.2s, background-color 0.3s ease, border-color 0.3s ease;
+-    }
+-    .stat-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-hover); }
+-    .stat-emoji  { font-size: 2.2rem; line-height: 1; margin-bottom: 0.75rem; }
+-    .stat-value  { font-size: 1.55rem; font-weight: 900; color: var(--gold); letter-spacing: -0.02em; margin-bottom: 0.25rem; }
+-    .stat-label  { color: var(--text-secondary); font-size: 0.82rem; font-weight: 500; }
+-
+-    /* ── Plan cards ── */
+-    .plan-card {
+-      background: var(--bg-card);
+-      border: 1px solid var(--border-color);
+-      border-radius: 16px;
+-      overflow: hidden;
+-      display: flex;
+-      flex-direction: column;
+-      height: 100%;
+-      transition: transform 0.25s ease, box-shadow 0.25s ease, background-color 0.3s ease;
+-    }
+-    .plan-card:hover { transform: translateY(-5px); box-shadow: var(--shadow-hover); }
+-    .plan-card.featured {
+-      border-color: var(--gold);
+-      box-shadow: 0 0 0 1px var(--gold), var(--shadow);
+-    }
+-    .plan-badge-top {
+-      text-align: center;
+-      background: var(--gold);
+-      color: #0f172a;
+-      font-size: 0.72rem;
+-      font-weight: 700;
+-      padding: 0.25rem;
+-      letter-spacing: 0.05em;
+-    }
+-    .plan-header {
+-      padding: 1.4rem 1.5rem;
+-      display: flex;
+-      align-items: center;
+-      gap: 0.75rem;
+-    }
+-    .plan-icon { font-size: 1.8rem; line-height: 1; }
+-    .plan-name { font-size: 1.05rem; font-weight: 700; color: #fff; }
+-    .plan-body  { padding: 1.4rem 1.5rem; flex: 1; display: flex; flex-direction: column; gap: 0.9rem; }
+-    .plan-desc  { color: var(--text-secondary); font-size: 0.87rem; line-height: 1.65; }
+-    .plan-features { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+-    .plan-features li {
+-      display: flex;
+-      align-items: flex-start;
+-      gap: 0.45rem;
+-      color: var(--text-secondary);
+-      font-size: 0.83rem;
+-    }
+-    .plan-features li::before { content: '✓'; color: var(--gold); font-weight: 700; flex-shrink: 0; }
+-    .plan-price {
+-      font-size: 0.82rem;
+-      font-weight: 600;
+-      color: var(--text-secondary);
+-      border-top: 1px solid var(--border-color);
+-      padding-top: 0.75rem;
+-      margin-top: auto;
+-    }
+-    .plan-price span { color: var(--gold); }
+-    .plan-actions { display: flex; }
+-    .btn-plan {
+-      flex: 1;
+-      padding: 0.6rem 1rem;
+-      background: var(--gold);
+-      color: #0f172a;
+-      border: none;
+-      border-radius: 10px;
+-      font-weight: 700;
+-      font-size: 0.87rem;
+-      font-family: inherit;
+-      cursor: pointer;
+-      text-decoration: none;
+-      text-align: center;
+-      transition: background-color 0.2s;
+-      display: flex;
+-      align-items: center;
+-      justify-content: center;
+-      gap: 0.35rem;
+-    }
+-    .btn-plan:hover { background: var(--gold-light); color: #0f172a; }
+-
+-    /* ── Contact form ── */
+-    .form-wrapper  { max-width: 960px; margin-inline: auto; }
++    .form-wrapper  { max-width: 760px; margin-inline: auto; }
+     .form-row-two  { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+     @media (max-width: 575px) { .form-row-two { grid-template-columns: 1fr; } }
+     .form-group-adv { margin-bottom: 1.1rem; }
+@@ -179,8 +75,8 @@
+       transition: border-color 0.2s, background-color 0.3s ease;
+     }
+     .form-control-adv:focus { border-color: var(--gold); }
+-    .form-control-adv::placeholder { color: var(--loading-color); }
+-    textarea.form-control-adv { resize: vertical; min-height: 120px; }
++    .form-control-adv::placeholder { color: var(--text-secondary); }
++    textarea.form-control-adv { resize: vertical; min-height: 70px; }
+     .btn-submit-adv {
+       background: var(--gold);
+       color: #0f172a;
+@@ -281,148 +177,27 @@
+   </nav>
+ 
+   <!-- ===================== HERO ===================== -->
+-  <section class="adv-hero">
+-    <div class="container">
+-      <h1 class="hero-title">Anúnciate en TuNumeroLoteriaRD</h1>
+-      <p class="hero-subtitle">Llega a miles de dominicanos que consultan resultados de lotería todos los días</p>
+-      <a href="#planes" class="adv-cta">
+-        <i class="fas fa-rocket"></i> Ver planes
+-      </a>
+-    </div>
+-  </section>
+-
+-  <!-- ===================== STATS ===================== -->
+-  <section class="adv-section">
+-    <div class="container">
+-      <h2 class="adv-section-title">¿Por qué anunciarte con nosotros?</h2>
+-      <p class="adv-section-subtitle">Audiencia dominicana altamente segmentada y recurrente</p>
+-
+-      <div class="row g-4">
+-        <div class="col-md-4">
+-          <div class="stat-card">
+-            <div class="stat-emoji">👥</div>
+-            <div class="stat-value">Creciendo</div>
+-            <div class="stat-label">Visitantes al mes</div>
+-          </div>
+-        </div>
+-        <div class="col-md-4">
+-          <div class="stat-card">
+-            <div class="stat-emoji">📍</div>
+-            <div class="stat-value">RD</div>
+-            <div class="stat-label">República Dominicana</div>
+-          </div>
+-        </div>
+-        <div class="col-md-4">
+-          <div class="stat-card">
+-            <div class="stat-emoji">📱</div>
+-            <div class="stat-value">100%</div>
+-            <div class="stat-label">Desktop y móvil optimizado</div>
+-          </div>
+-        </div>
+-      </div>
+-    </div>
+-  </section>
+-
+-  <!-- ===================== PLANES ===================== -->
+-  <section class="adv-section" id="planes">
+-    <div class="container">
+-      <h2 class="adv-section-title">Opciones de publicidad</h2>
+-      <p class="adv-section-subtitle">Elige el plan que mejor se adapte a tu negocio</p>
+-
+-      <div class="row g-4">
+-
+-        <!-- Plan 1: Banner Superior -->
+-        <div class="col-md-4">
+-          <div class="plan-card">
+-            <div class="plan-header" style="background: linear-gradient(135deg, #3b82f6, #1d4ed8);">
+-              <span class="plan-icon">📢</span>
+-              <span class="plan-name">Banner Superior</span>
+-            </div>
+-            <div class="plan-body">
+-              <p class="plan-desc">Visible en la parte superior de todas las páginas del sitio. El primer elemento que ven los visitantes.</p>
+-              <ul class="plan-features">
+-                <li>Posicionado al tope de cada página</li>
+-                <li>Alta tasa de visualización</li>
+-                <li>728×90px desktop / 320×50px móvil</li>
+-                <li>Enlace directo a tu sitio</li>
+-              </ul>
+-              <p class="plan-price">Precio: <span>A convenir</span></p>
+-              <div class="plan-actions">
+-                <a href="#form-contacto" data-plan="Banner Superior"
+-                   class="btn-plan">
+-                  <i class="fas fa-arrow-down"></i> Elegir este plan
+-                </a>
+-              </div>
+-            </div>
+-          </div>
+-        </div>
+-
+-        <!-- Plan 2: Patrocinio (destacado) -->
+-        <div class="col-md-4">
+-          <div class="plan-card featured">
+-            <div class="plan-badge-top">⭐ MÁS POPULAR</div>
+-            <div class="plan-header" style="background: linear-gradient(135deg, #f59e0b, #b45309);">
+-              <span class="plan-icon">🏆</span>
+-              <span class="plan-name">Patrocinio</span>
+-            </div>
+-            <div class="plan-body">
+-              <p class="plan-desc">Máxima exposición de marca. Tu logo y mención en el footer de todas las páginas más banner en la página principal.</p>
+-              <ul class="plan-features">
+-                <li>Mención en el footer del sitio</li>
+-                <li>Banner en página principal</li>
+-                <li>Publicación en redes sociales</li>
+-                <li>Enlace dofollow a tu sitio</li>
+-              </ul>
+-              <p class="plan-price">Precio: <span>A convenir</span></p>
+-              <div class="plan-actions">
+-                <a href="#form-contacto" data-plan="Patrocinio"
+-                   class="btn-plan">
+-                  <i class="fas fa-arrow-down"></i> Elegir este plan
+-                </a>
+-              </div>
+-            </div>
+-          </div>
+-        </div>
+-
+-        <!-- Plan 3: Banner Lateral -->
+-        <div class="col-md-4">
+-          <div class="plan-card">
+-            <div class="plan-header" style="background: linear-gradient(135deg, #22c55e, #15803d);">
+-              <span class="plan-icon">📌</span>
+-              <span class="plan-name">Banner Lateral</span>
+-            </div>
+-            <div class="plan-body">
+-              <p class="plan-desc">Sidebar derecho en pantallas de escritorio. Ideal para ofertas, servicios y negocios locales.</p>
+-              <ul class="plan-features">
+-                <li>Visible durante todo el scroll</li>
+-                <li>Ideal para remarketing</li>
+-                <li>300×250px (Medium Rectangle)</li>
+-                <li>Enlace directo a tu sitio</li>
+-              </ul>
+-              <p class="plan-price">Precio: <span>A convenir</span></p>
+-              <div class="plan-actions">
+-                <a href="#form-contacto" data-plan="Banner Lateral"
+-                   class="btn-plan">
+-                  <i class="fas fa-arrow-down"></i> Elegir este plan
+-                </a>
+-              </div>
+-            </div>
+-          </div>
+-        </div>
+-
+-      </div>
+-    </div>
+-  </section>
+-
+-  <!-- ===================== FORMULARIO ===================== -->
+-  <section class="adv-section">
+-    <div class="container">
+-      <h2 class="adv-section-title">Envíanos tu consulta</h2>
+-      <p class="adv-section-subtitle">Cuéntanos sobre tu negocio y nos pondremos en contacto</p>
+-
+-      <div class="form-wrapper">
+-        <form id="form-contacto" data-contact="publicidad" style="scroll-margin-top: 100px" method="post" action="/api/contact">
+-
++  <main class="container comercial">
++    <section id="planes" aria-labelledby="compara">
++      <p class="paso">01 &nbsp; / &nbsp; 02 &nbsp; · &nbsp; PUBLICIDAD DIRECTA</p>
++      <h1 id="compara">Elige dónde mostrar tu marca</h1>
++      <p>Compara los espacios de la portada. Cotiza sin crear una cuenta y sin pagar por adelantado.</p>
++      <table aria-label="Comparación de espacios publicitarios">
++        <thead><tr><th scope="col">Espacio</th><th scope="col">Banner Superior</th><th scope="col">Patrocinio</th><th scope="col">Banner Lateral</th></tr></thead>
++        <tbody>
++          <tr><th scope="row">Ubicación</th><td>Antes de los resultados</td><td>Al pie de la portada</td><td>Junto a los resultados</td></tr>
++          <tr><th scope="row">Formato</th><td>728 × 90 px<br>320 × 50 px en móvil</td><td>Nombre y enlace</td><td>300 × 250 px</td></tr>
++          <tr><th scope="row">Pantallas</th><td>Móvil y escritorio</td><td>Móvil y escritorio</td><td>Desde 1200 px</td></tr>
++          <tr><th scope="row">Precio</th><td colspan="3">A cotizar según fechas y disponibilidad</td></tr>
++          <tr><th scope="row">Seleccionar</th><td><a class="btn-plan" aria-label="Elegir Banner Superior" href="#form-contacto" data-plan="Banner Superior">Elegir</a></td><td><a class="btn-plan" aria-label="Elegir Patrocinio" href="#form-contacto" data-plan="Patrocinio">Elegir</a></td><td><a class="btn-plan" aria-label="Elegir Banner Lateral" href="#form-contacto" data-plan="Banner Lateral">Elegir</a></td></tr>
++        </tbody>
++      </table>
++    </section>
++    <section class="form-wrapper">
++      <form id="form-contacto" data-contact="publicidad" method="post" action="/api/contact">
++          <p class="paso">02 &nbsp; / &nbsp; 02 &nbsp; · &nbsp; SOLICITUD</p>
++          <h2>Solicita tu cotización</h2>
++          <p>Te responderemos por correo. El envío no reserva el espacio ni genera cargos.</p>
+           <div class="form-group-adv">
+             <label class="form-label-adv" for="plan">Plan de interés</label>
+             <select id="plan" name="plan" class="form-control-adv">
+@@ -444,29 +219,30 @@
+           </div>
+ 
+           <div class="form-group-adv">
+-            <label class="form-label-adv" for="telefono">Teléfono (opcional)</label>
+-            <input type="tel" id="telefono" name="telefono" maxlength="32" class="form-control-adv" placeholder="+1 (809) 000-0000" />
++            <label class="form-label-adv" for="mensaje">¿Qué quieres anunciar? *</label>
++            <textarea required id="mensaje" name="mensaje" maxlength="2000" class="form-control-adv" rows="2" placeholder="Describe tu producto y las fechas que tienes en mente."></textarea>
+           </div>
+-
+-          <div class="form-group-adv">
+-            <label class="form-label-adv" for="mensaje">Mensaje / Tipo de anuncio que te interesa *</label>
+-            <textarea required id="mensaje" name="mensaje" maxlength="2000" class="form-control-adv" rows="5"
+-              placeholder="Cuéntanos qué tipo de publicidad te interesa, tu presupuesto y cualquier detalle adicional..."></textarea>
+-          </div>
+-
++          <details>
++            <summary>Condiciones de la solicitud y uso de datos</summary>
++            <p>Revisamos cada propuesta. Antes de publicar acordaremos por escrito el contenido, el precio y las fechas. Podemos rechazar anuncios. No garantizamos visitas, ventas ni premios.</p>
++            <p>Solo se admitirán materiales con derechos de uso acreditados. Excluimos apuestas, venta de boletos, predicciones de premios y anuncios que sugieran respaldo oficial. TuNumeroLoteriaRD es un sitio informativo independiente.</p>
++            <p>Usaremos los datos para gestionar esta solicitud por correo mediante Resend. No envíes contraseñas, documentos ni información bancaria. Puedes solicitar la eliminación de tus datos en <a href="pages/contacto.html">Contacto</a>.</p>
++          </details>
++          <label class="acepto"><input type="checkbox" name="condiciones" value="publicidad-v1" required>
++            <span>Acepto las condiciones de la solicitud y autorizo el uso de mis datos para responderme por correo.</span>
++          </label>
+           <input hidden name="sitio" autocomplete="off" tabindex="-1" />
+       <p role="status" aria-live="polite"></p>
+       <button type="submit" class="btn-submit-adv">
+-            <i class="fas fa-paper-plane"></i> Enviar consulta
++            <i class="fas fa-paper-plane"></i> Solicitar cotización
+           </button>
+           <p class="form-hint mt-2">
+             <i class="fas fa-info-circle"></i>
+             Recibirás la respuesta en el correo que indiques.
+           </p>
+         </form>
+-      </div>
+-    </div>
+-  </section>
++    </section>
++  </main>
+ 
+   <!-- ===================== FOOTER ===================== -->
+   <footer class="py-5">
+@@ -475,7 +251,7 @@
+ 
+         <div class="col-md-4">
+           <p class="footer-brand mb-2">🎰 TuNumeroLoteriaRD</p>
+-          <p class="footer-text mb-3">Resultados de loterías dominicanas en tiempo real.</p>
++          <p class="footer-text mb-3">Información independiente sobre sorteos dominicanos.</p>
+           <div class="footer-social">
+             <a href="#" class="footer-social-link" title="Facebook" aria-label="Facebook"><i class="fab fa-facebook-f"></i></a>
+             <a href="#" class="footer-social-link" title="Instagram" aria-label="Instagram"><i class="fab fa-instagram"></i></a>
+diff --git a/frontend/public/campanas.js b/frontend/public/campanas.js
+new file mode 100644
+index 0000000..ae50646
+--- /dev/null
++++ b/frontend/public/campanas.js
+@@ -0,0 +1,11 @@
++// Configuración pública. Nunca añadir credenciales. null ofrece el espacio para cotización.
++// Una campaña por espacio. Fechas inclusivas en República Dominicana.
++// superior: { marca: 'Ejemplo', url: 'https://example.org/', inicio: '2026-12-18', fin: '2026-12-31',
++//   imagen: 'grande.webp', movil: 'pequena.webp', alt: 'Ejemplo · Ver catálogo' }
++// lateral: mismos campos sin movil. patrocinio: solo marca, url, inicio y fin.
++// Guardar imágenes en frontend/public/creativos/ y usar nombres nuevos en cada cambio.
++window.campanasRD = {
++  superior: null,
++  lateral: null,
++  patrocinio: null
++};
+diff --git a/frontend/public/contact.js b/frontend/public/contact.js
+index 5e7eb77..c6b25ea 100644
+--- a/frontend/public/contact.js
++++ b/frontend/public/contact.js
+@@ -9,6 +9,22 @@
+       form.elements.nombre.focus({ preventScroll: true });
+     });
+   });
++  if (form.dataset.contact === 'publicidad') {
++    const plan = new URLSearchParams(location.search).get('plan');
++    if (Array.from(form.elements.plan.options).some(option => option.value === plan)) {
++      form.elements.plan.value = plan;
++    }
++  }
++  if (form.dataset.contact === 'publicidad') {
++    function marcar() {
++      document.querySelectorAll('[data-plan]').forEach(link =>
++        link.setAttribute('aria-current', String(form.elements.plan.value === link.dataset.plan)));
++    }
++    form.elements.plan.addEventListener('change', marcar);
++    form.addEventListener('reset', () => queueMicrotask(marcar));
++    document.querySelectorAll('[data-plan]').forEach(link => link.addEventListener('click', marcar));
++    marcar();
++  }
+   form.addEventListener('submit', async event => {
+     event.preventDefault();
+     if (button.disabled || !form.reportValidity()) return;
+diff --git a/frontend/public/espacios.css b/frontend/public/espacios.css
+new file mode 100644
+index 0000000..7b4c4f3
+--- /dev/null
++++ b/frontend/public/espacios.css
+@@ -0,0 +1,28 @@
++[data-espacio] { text-align:center; margin:0 auto 24px; max-width:calc(100% - 24px); }
++[data-espacio] small { display:block; color:var(--text-secondary); font:600 10px/20px system-ui; letter-spacing:.15em; text-transform:uppercase; }
++[data-espacio] a {
++  display:flex; align-items:center; justify-content:center; gap:clamp(10px,3vw,40px);
++  border-radius:12px; overflow:hidden; text-decoration:none; color:white;
++  background:radial-gradient(circle at 8% 175%,#50479e,transparent 48%),linear-gradient(110deg,#152348,#292452);
++}
++[data-espacio] a:focus-visible { outline:3px solid #e68a00; outline-offset:3px; }
++[data-espacio] picture, [data-espacio] img { display:block; width:100%; height:100%; object-fit:contain; }
++[data-espacio] strong { font-size:1.4rem; letter-spacing:-.03em; }
++[data-espacio] span { padding:9px 14px; border-radius:8px; color:#16182c; background:#ffb636; font-size:.87rem; font-weight:700; }
++[data-espacio] a:hover span { background:#ffcf73; }
++[data-espacio="superior"] { width:728px; }
++[data-espacio="superior"] a { aspect-ratio:728/90; }
++[data-espacio="patrocinio"] { width:728px; }
++[data-espacio="patrocinio"] a { padding:14px; font-weight:700; overflow-wrap:anywhere; flex-wrap:wrap; }
++[data-espacio="lateral"] { display:none; }
++@media(min-width:1200px) {
++  main.main-content:has(> [data-espacio="lateral"]) { display:grid; grid-template-columns:minmax(0,1fr) 300px; column-gap:24px; }
++  [data-espacio="lateral"] { display:block; position:sticky; top:90px; align-self:start; width:300px; max-width:100%; }
++  [data-espacio="lateral"] a { width:300px; height:250px; flex-direction:column; gap:22px; }
++}
++@media(max-width:767px) {
++  [data-espacio="superior"] { width:320px; margin-bottom:16px; }
++  [data-espacio="superior"] a { aspect-ratio:320/50; gap:8px; }
++  [data-espacio] strong { font-size:.88rem; }
++  [data-espacio] span { padding:7px; font-size:.7rem; }
++}
+diff --git a/frontend/public/espacios.js b/frontend/public/espacios.js
+new file mode 100644
+index 0000000..63b55fa
+--- /dev/null
++++ b/frontend/public/espacios.js
+@@ -0,0 +1,69 @@
++(() => {
++  const planes = { superior: 'Banner Superior', lateral: 'Banner Lateral', patrocinio: 'Patrocinio' };
++  const calendario = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santo_Domingo' });
++  const fecha = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
++    && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
++  const archivo = s => typeof s === 'string' && /^[a-z0-9_-]+\.(png|jpe?g|webp)$/i.test(s);
++  const texto = s => typeof s === 'string' && s.trim() && s.length <= 120;
++  function activa(c, tipo, hoy) {
++    if (!c || !texto(c.marca) || !fecha(c.inicio) || !fecha(c.fin)
++        || hoy < c.inicio || hoy > c.fin || !URL.canParse(c.url)) return false;
++    const url = new URL(c.url);
++    if (url.protocol !== 'https:' || url.username || url.password) return false;
++    return tipo === 'patrocinio' || (archivo(c.imagen) && texto(c.alt)
++      && (tipo !== 'superior' || archivo(c.movil)));
++  }
++
++  function mostrar(zona, hoy) {
++    const tipo = zona.dataset.espacio;
++    const plan = planes[tipo];
++    const c = window.campanasRD?.[tipo];
++    const etiqueta = document.createElement('small');
++    etiqueta.textContent = tipo === 'patrocinio' ? 'Patrocinio' : 'Publicidad';
++    const enlace = document.createElement('a');
++    zona.replaceChildren(etiqueta, enlace);
++    function disponible() {
++      enlace.className = 'oferta-rd';
++      enlace.removeAttribute('rel');
++      enlace.removeAttribute('target');
++      enlace.href = 'advertise.html?plan=' + encodeURIComponent(plan) + '#form-contacto';
++      const titulo = document.createElement('strong');
++      titulo.textContent = { superior: 'Tu marca aquí', lateral: 'Destaca tu negocio', patrocinio: 'Patrocina esta página' }[tipo];
++      const accion = document.createElement('span');
++      accion.textContent = 'Cotizar ' + plan.toLowerCase() + ' →';
++      enlace.replaceChildren(titulo, accion);
++    }
++    if (!activa(c, tipo, hoy)) return disponible();
++    enlace.href = c.url;
++    enlace.rel = 'sponsored noopener noreferrer';
++    enlace.target = '_blank';
++    if (tipo === 'patrocinio') {
++      enlace.textContent = c.marca + ' ↗';
++      return;
++    }
++    const picture = document.createElement('picture');
++    if (tipo === 'superior') {
++      const small = document.createElement('source');
++      small.media = '(max-width: 767px)';
++      small.srcset = 'creativos/' + c.movil;
++      picture.append(small);
++    }
++    const img = document.createElement('img');
++    img.alt = c.alt;
++    img.onerror = disponible;
++    picture.append(img);
++    enlace.append(picture);
++    img.src = 'creativos/' + c.imagen;
++  }
++  let anterior;
++  function actualizar() {
++    const hoy = calendario.format(new Date());
++    if (hoy === anterior) return;
++    anterior = hoy;
++    document.querySelectorAll('[data-espacio]').forEach(zona => mostrar(zona, hoy));
++  }
++  actualizar();
++  document.addEventListener('visibilitychange', actualizar);
++  window.addEventListener('pageshow', actualizar);
++  setInterval(actualizar, 60000);
++})();
+diff --git a/frontend/public/index.html b/frontend/public/index.html
+index f78b7b2..6ff2520 100644
+--- a/frontend/public/index.html
++++ b/frontend/public/index.html
+@@ -51,6 +51,9 @@
+     }
+   }
+   </script>
++  <link rel="stylesheet" href="espacios.css">
++  <script defer src="campanas.js"></script>
++  <script defer src="espacios.js"></script>
+ </head>
+ <body>
+ 
+@@ -218,6 +221,8 @@
+     </div>
+   </section>
+ 
++  <aside data-espacio="superior" aria-label="Publicidad superior"></aside>
++
+   <!-- Error global -->
+   <div class="container">
+     <div id="global-error" class="global-error" hidden></div>
+@@ -435,6 +440,7 @@
+       </div>
+ 
+     </div>
++    <aside data-espacio="lateral" aria-label="Publicidad lateral"></aside>
+   </main>
+ 
+   <!-- ===================== CONSULTAR NÚMEROS ===================== -->
+@@ -456,6 +462,8 @@
+     </div>
+   </section>
+ 
++  <aside data-espacio="patrocinio" aria-label="Patrocinio"></aside>
++
+   <!-- ===================== FOOTER ===================== -->
+   <footer class="py-5">
+     <div class="container">
+diff --git a/frontend/src/contact.js b/frontend/src/contact.js
+index 57604a7..2998895 100644
+--- a/frontend/src/contact.js
++++ b/frontend/src/contact.js
+@@ -12,7 +12,7 @@ export function contactRouter(env = process.env, send = fetch) {
+     if (!req.is('application/json')) return res.sendStatus(415);
+     const { origen, nombre, correo, telefono = '', mensaje, plan, sitio, requestId } = req.body ?? {};
+     const ad = origen === 'publicidad';
+-    if (sitio || !(ad ? plans.includes(plan) : origen === 'contacto' && !plan)
++    if (sitio || !(ad ? req.body.condiciones === 'publicidad-v1' && plans.includes(plan) : origen === 'contacto' && !plan)
+         || !single(nombre, 100) || !nombre.trim()
+         || !single(correo, 254) || !email.test(correo)
+         || !single(telefono, 32) || ((!ad || telefono) &&
+@@ -40,7 +40,7 @@ export function contactRouter(env = process.env, send = fetch) {
+           from: CONTACT_FROM, to: [CONTACT_TO], reply_to: correo,
+           subject: ad ? '[TuNumeroLoteriaRD] Publicidad — ' + plan : '[TuNumeroLoteriaRD] Contacto',
+           text: ['Nombre / empresa: ' + nombre, 'Correo: ' + correo,
+-            'Teléfono: ' + (telefono || 'Sin indicar'), '', mensaje].join('\n')
++            ad ? 'Condiciones aceptadas: publicidad-v1' : 'Teléfono: ' + telefono, '', mensaje].join('\n')
+         })
+       });
+       if (response.status === 429) return res.sendStatus(429);
+diff --git a/frontend/tests/contact.mjs b/frontend/tests/contact.mjs
+index 66420d5..dd7ebe2 100644
+--- a/frontend/tests/contact.mjs
++++ b/frontend/tests/contact.mjs
+@@ -21,14 +21,14 @@ test('Solo envía al buzón configurado y permite responder al visitante', async
+   await post({ to: 'other@example.org' }).expect(202);
+   assert.deepEqual(payload.to, [env.CONTACT_TO]);
+   assert.equal(payload.reply_to, base.correo);
+-  await post({ origen: 'publicidad', plan: 'Patrocinio', telefono: '' }).expect(202);
++  await post({ origen: 'publicidad', plan: 'Patrocinio', condiciones: 'publicidad-v1', telefono: '' }).expect(202);
+   assert.match(payload.subject, /Patrocinio/);
+ });
+ test('Rechaza entradas inválidas antes de enviar', async () => {
+   let calls = 0;
+   const post = setup(() => calls++);
+   for (const data of [{ sitio: 'spam' }, { correo: 'a@b.c\nBcc: a@b.c' }, { nombre: ' ' },
+-    { mensaje: 'a'.repeat(2001) }, { telefono: '' }, { origen: 'publicidad', plan: 'otro' }])
++    { mensaje: 'a'.repeat(2001) }, { telefono: '' }, { origen: 'publicidad', plan: 'Patrocinio' }, { origen: 'publicidad', plan: 'otro', condiciones: 'publicidad-v1' }])
+     await post(data).expect(400);
+   assert.equal(calls, 0);
+ });
