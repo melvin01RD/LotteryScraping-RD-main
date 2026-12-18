@@ -1,0 +1,127 @@
+diff --git a/frontend/public/index.html b/frontend/public/index.html
+index f78b7b2..a225442 100644
+--- a/frontend/public/index.html
++++ b/frontend/public/index.html
+@@ -108,6 +108,7 @@
+                   <span class="drop-icon">🎱</span> Loto – Super Loto Más
+                 </a>
+               </li>
++              <li><a class="dropdown-item" href="/pages/mi-loto.html">Elegir mis números</a></li>
+             </ul>
+           </li>
+ 
+diff --git a/frontend/public/pages/mi-loto.html b/frontend/public/pages/mi-loto.html
+new file mode 100644
+index 0000000..486a929
+--- /dev/null
++++ b/frontend/public/pages/mi-loto.html
+@@ -0,0 +1,109 @@
++<!doctype html>
++<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
++<title>Mi Loto · TuNumeroLoteriaRD</title>
++<style>
++*{box-sizing:border-box}body{margin:0;background:#0c1525;color:#f6f8ff;font:16px/1.45 system-ui,sans-serif}
++main{width:min(100% - 28px,610px);margin:24px auto}header,section,footer{display:flex;align-items:center;gap:8px;justify-content:space-between}
++header{color:#ffb52f;font-weight:850}a{color:inherit}h1{font-size:clamp(27px,6vw,36px);letter-spacing:-1px;margin:28px 0 4px}
++p,small{color:#bfcee3;margin:5px 0 16px}small{display:block;margin:14px 0;font-size:14px}
++article{background:#19273d;border:1px solid #344560;border-radius:20px;padding:clamp(12px,3.5vw,24px)}
++button,select{background:#263751;color:inherit;font:inherit;border:1px solid #465774;border-radius:10px;min-height:42px;padding:7px 10px;cursor:pointer;font-weight:650}
++button:hover,select:hover{border-color:#ffbc48}button:focus-visible,select:focus-visible{outline:3px solid #79deff}
++button[aria-pressed=true],#fill{background:#ffb52f;color:#101929;border-color:#ffb52f}
++#grid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin:12px 0 18px}
++#grid button{padding:0;min-height:38px;font-variant-numeric:tabular-nums}
++#balls{display:flex;gap:6px;margin:18px 0;justify-content:center}
++#balls b{display:grid;place-items:center;border-radius:50%;background:#edf2ff;color:#101929;width:14%;max-width:57px;aspect-ratio:1;font-size:clamp(16px,4vw,21px)}
++#balls .pin{background:#ffb52f}#extra{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:14px}#extra label{display:grid;gap:4px;flex:1}
++footer button{flex:1}#clear{border:0;background:none;color:#cfdbef;text-decoration:underline;font-size:14px}
++#info{color:#87e5c7;min-height:24px;margin:10px 0 0;font-size:14px}
++#out{display:block;user-select:all;text-align:center;font-size:15px}
++@media(max-width:460px){#grid{grid-template-columns:repeat(6,1fr)}select,button{font-size:14px}header{font-size:14px}#mode{max-width:61%}}
++</style>
++<main>
++<header>TuNumeroLoteriaRD <a id="back" href="/">← Resultados</a></header>
++<h1>Elige tus números</h1>
++<p>Toca los que quieras conservar. Completa el resto al azar o elige los seis a mano.</p>
++<article>
++<section><label for="mode">Modalidad</label><select id="mode"><option>Loto</option><option>Loto + Más</option><option>Loto + Más + Súper Más</option></select></section>
++<div id="balls" aria-label="Selección actual"></div>
++<section><strong id="counter"></strong><button id="clear">Limpiar</button></section>
++<div id="grid"></div>
++<div id="extra"></div>
++<footer><button id="fill">Completar al azar</button><button id="copy">Copiar</button></footer>
++<p role="status" id="info"></p><output id="out"></output>
++</article>
++<small>Cada combinación de seis tiene la misma probabilidad en un sorteo justo. Los resultados anteriores no predicen el próximo. Solo para mayores de 18 años. Fija un límite de gasto antes de jugar.</small>
++<small>Esta herramienta no registra apuestas. Revisa los números en tu cuenta de <a href="https://www.leidsa.com/" target="_blank" rel="noopener noreferrer">LEIDSA</a> antes de confirmar.</small>
++</main>
++<script>
++const el=id=>document.getElementById(id);
++if(location.protocol==='file:')el('back').remove();
++const fmt=n=>String(n).padStart(2,'0');
++const fixed=new Set();
++let chosen=[], extras=[];
++const names=['Más','Súper Más'], limits=[12,15];
++function randomBelow(n){
++  const a=new Uint32Array(1), top=2**32-(2**32%n);
++  do{crypto.getRandomValues(a)}while(a[0]>=top);
++  return a[0]%n;
++}
++function draw(){
++  el('info').textContent='';
++  el('out').textContent='';
++  chosen.sort((a,b)=>a-b);
++  el('counter').textContent=fixed.size+' de 6 fijos';
++  el('fill').textContent=chosen.length===6?'Volver a generar':'Completar al azar';
++  el('fill').disabled=fixed.size===6 && extras.every(e=>e.value!=='');
++  el('fill').style.opacity=el('fill').disabled?'.55':'1';
++  el('balls').replaceChildren();
++  for(let i=0;i<6;i++){
++    const b=document.createElement('b'), n=chosen[i];
++    b.textContent=n?fmt(n):'–';
++    if(fixed.has(n))b.className='pin';
++    el('balls').append(b);
++  }
++  for(const b of el('grid').children)b.setAttribute('aria-pressed',fixed.has(+b.textContent));
++  if(chosen.length===6&&extras.every(e=>e.dataset.number)){
++    el('out').textContent='Loto '+chosen.map(fmt).join(' ')+extras.map((e,i)=>' · '+names[i]+' '+fmt(e.dataset.number)).join('');
++  }
++}
++for(let n=1;n<=40;n++){
++  const b=document.createElement('button');
++  b.textContent=fmt(n);
++  b.onclick=()=>{
++    if(fixed.has(n))fixed.delete(n);
++    else if(fixed.size<6)fixed.add(n);
++    else{el('info').textContent='Libera un número fijo antes de elegir otro.';return}
++    chosen=[...fixed];draw();
++  };
++  el('grid').append(b);
++}
++function setExtras(){
++  el('extra').replaceChildren(); extras=[];
++  for(let i=0;i<el('mode').selectedIndex;i++){
++    const l=document.createElement('label'), s=document.createElement('select');
++    l.textContent=names[i];s.add(new Option('Al azar',''));
++    for(let n=1;n<=limits[i];n++)s.add(new Option(fmt(n),n));
++    s.onchange=()=>{s.dataset.number=s.value;draw()};
++    l.append(s);el('extra').append(l);extras.push(s);
++  }
++  draw();
++}
++el('mode').onchange=setExtras;
++el('clear').onclick=()=>{fixed.clear();chosen=[];setExtras()};
++el('fill').onclick=()=>{
++  chosen=[...fixed];
++  const pool=Array.from({length:40},(_,i)=>i+1).filter(n=>!fixed.has(n));
++  while(chosen.length<6)chosen.push(pool.splice(randomBelow(pool.length),1)[0]);
++  extras.forEach((s,i)=>s.dataset.number=s.value||1+randomBelow(limits[i]));
++  draw();
++};
++el('copy').onclick=async()=>{
++  const t=el('out').textContent;
++  if(!t){el('info').textContent='Completa la selección antes de copiar.';return}
++  try{await navigator.clipboard.writeText(t);el('info').textContent='Combinación copiada.'}
++  catch{el('info').textContent='Selecciona el texto de abajo para copiarlo.'}
++};
++setExtras();
++</script></html>
