@@ -1,5 +1,6 @@
-"""Inspección de eventos del proveedor sin escritura en la base existente."""
+"""Simulación por defecto, escritura solo con --apply."""
 import argparse
+import time
 import json
 import sys
 from collections import Counter
@@ -18,9 +19,23 @@ def main():
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--incremental', action='store_true')
+    parser.add_argument('--watch', action='store_true', help='Ejecutar cada cinco minutos')
     args = parser.parse_args()
-    if args.apply or args.incremental:
-        parser.error('Persistencia incremental aún no disponible; no se ha autorizado ni validado una base aislada.')
+    if (args.watch or args.incremental) and not args.apply or (args.apply and args.dry_run):
+        parser.error('Usa --apply [--watch] o --dry-run por separado.')
+    if args.apply:
+        from services.sync import synchronize
+        while True:
+            try:
+                report = synchronize(EnLoteriaClient(), args.days)
+                print(json.dumps(report), flush=True)
+                status = 0
+            except Exception as exc:
+                print('Sincronización fallida:', type(exc).__name__, file=sys.stderr, flush=True)
+                status = 1
+            if not args.watch:
+                return status
+            time.sleep(300)
     start = (datetime.now(ZoneInfo('America/Santo_Domingo')) - timedelta(days=args.days)).isoformat()
     try:
         pages = EnLoteriaClient().pages(since_time=start)
@@ -52,8 +67,7 @@ def main():
                     counts[row['event_type']] += 1
                     mapped.add(row['lottery_id'])
                     normalized.append(row)
-        # Read-only comparison against current rows; event history is unavailable
-        # until a dedicated migration and isolated QA validation exist.
+        # Comparación de solo lectura contra los resultados publicados.
         estimate = Counter()
         try:
             from db import get_results_by_date
@@ -80,7 +94,7 @@ def main():
                   'provider_lotteries': len(providers), 'mapped_internal_ids': sorted(mapped, key=int),
                   'pending_provider_lotteries': len(pending), 'pending': dict(pending),
                   'read_only_comparison': dict(estimate),
-                  'insert_update_estimate': 'aproximación por identidad y fecha; no hay ledger de eventos ni se autorizan escrituras'}
+                  'insert_update_estimate': 'aproximación por identidad y fecha; sin escrituras en esta simulación'}
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
     except ProviderError as exc:

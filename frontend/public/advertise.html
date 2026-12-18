@@ -130,8 +130,8 @@
       margin-top: auto;
     }
     .plan-price span { color: var(--gold); }
-    .plan-actions { display: flex; gap: 0.5rem; }
-    .btn-plan-email {
+    .plan-actions { display: flex; }
+    .btn-plan {
       flex: 1;
       padding: 0.6rem 1rem;
       background: var(--gold);
@@ -150,25 +150,10 @@
       justify-content: center;
       gap: 0.35rem;
     }
-    .btn-plan-email:hover { background: var(--gold-light); color: #0f172a; }
-    .btn-plan-wa {
-      padding: 0.6rem 0.9rem;
-      background: #25d366;
-      color: #fff;
-      border: none;
-      border-radius: 10px;
-      font-size: 1rem;
-      cursor: pointer;
-      text-decoration: none;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background-color 0.2s;
-    }
-    .btn-plan-wa:hover { background: #1fba58; color: #fff; }
+    .btn-plan:hover { background: var(--gold-light); color: #0f172a; }
 
     /* ── Contact form ── */
-    .form-wrapper  { max-width: 640px; }
+    .form-wrapper  { max-width: 960px; margin-inline: auto; }
     .form-row-two  { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
     @media (max-width: 575px) { .form-row-two { grid-template-columns: 1fr; } }
     .form-group-adv { margin-bottom: 1.1rem; }
@@ -363,13 +348,9 @@
               </ul>
               <p class="plan-price">Precio: <span>A convenir</span></p>
               <div class="plan-actions">
-                <a href="mailto:contacto@tunumeroloteriard.com?subject=Consulta%20Banner%20Superior&body=Hola%2C%20me%20interesa%20el%20plan%20Banner%20Superior."
-                   class="btn-plan-email">
-                  <i class="fas fa-envelope"></i> Contactar
-                </a>
-                <a href="https://wa.me/18091234567?text=Hola%2C%20me%20interesa%20el%20plan%20Banner%20Superior%20en%20TuNumeroLoteriaRD"
-                   target="_blank" rel="noopener" class="btn-plan-wa" title="WhatsApp">
-                  <i class="fab fa-whatsapp"></i>
+                <a href="#form-contacto" data-plan="Banner Superior"
+                   class="btn-plan">
+                  <i class="fas fa-arrow-down"></i> Elegir este plan
                 </a>
               </div>
             </div>
@@ -394,13 +375,9 @@
               </ul>
               <p class="plan-price">Precio: <span>A convenir</span></p>
               <div class="plan-actions">
-                <a href="mailto:contacto@tunumeroloteriard.com?subject=Consulta%20Patrocinio&body=Hola%2C%20me%20interesa%20el%20plan%20Patrocinio."
-                   class="btn-plan-email">
-                  <i class="fas fa-envelope"></i> Contactar
-                </a>
-                <a href="https://wa.me/18091234567?text=Hola%2C%20me%20interesa%20el%20plan%20Patrocinio%20en%20TuNumeroLoteriaRD"
-                   target="_blank" rel="noopener" class="btn-plan-wa" title="WhatsApp">
-                  <i class="fab fa-whatsapp"></i>
+                <a href="#form-contacto" data-plan="Patrocinio"
+                   class="btn-plan">
+                  <i class="fas fa-arrow-down"></i> Elegir este plan
                 </a>
               </div>
             </div>
@@ -424,13 +401,9 @@
               </ul>
               <p class="plan-price">Precio: <span>A convenir</span></p>
               <div class="plan-actions">
-                <a href="mailto:contacto@tunumeroloteriard.com?subject=Consulta%20Banner%20Lateral&body=Hola%2C%20me%20interesa%20el%20plan%20Banner%20Lateral."
-                   class="btn-plan-email">
-                  <i class="fas fa-envelope"></i> Contactar
-                </a>
-                <a href="https://wa.me/18091234567?text=Hola%2C%20me%20interesa%20el%20plan%20Banner%20Lateral%20en%20TuNumeroLoteriaRD"
-                   target="_blank" rel="noopener" class="btn-plan-wa" title="WhatsApp">
-                  <i class="fab fa-whatsapp"></i>
+                <a href="#form-contacto" data-plan="Banner Lateral"
+                   class="btn-plan">
+                  <i class="fas fa-arrow-down"></i> Elegir este plan
                 </a>
               </div>
             </div>
@@ -448,36 +421,47 @@
       <p class="adv-section-subtitle">Cuéntanos sobre tu negocio y nos pondremos en contacto</p>
 
       <div class="form-wrapper">
-        <form id="form-contacto" novalidate>
+        <form id="form-contacto" data-contact="publicidad" style="scroll-margin-top: 100px" method="post" action="/api/contact">
 
+          <div class="form-group-adv">
+            <label class="form-label-adv" for="plan">Plan de interés</label>
+            <select id="plan" name="plan" class="form-control-adv">
+              <option>Consulta general</option>
+              <option>Banner Superior</option>
+              <option>Patrocinio</option>
+              <option>Banner Lateral</option>
+            </select>
+          </div>
           <div class="form-row-two">
             <div class="form-group-adv">
               <label class="form-label-adv" for="nombre">Nombre / Empresa *</label>
-              <input type="text" id="nombre" class="form-control-adv" placeholder="Tu nombre o empresa" required />
+              <input type="text" id="nombre" name="nombre" maxlength="100" class="form-control-adv" placeholder="Tu nombre o empresa" required />
             </div>
             <div class="form-group-adv">
               <label class="form-label-adv" for="email">Email *</label>
-              <input type="email" id="email" class="form-control-adv" placeholder="tu@email.com" required />
+              <input type="email" id="email" name="correo" maxlength="254" class="form-control-adv" placeholder="tu@email.com" required />
             </div>
           </div>
 
           <div class="form-group-adv">
             <label class="form-label-adv" for="telefono">Teléfono (opcional)</label>
-            <input type="tel" id="telefono" class="form-control-adv" placeholder="+1 (809) 000-0000" />
+            <input type="tel" id="telefono" name="telefono" maxlength="32" class="form-control-adv" placeholder="+1 (809) 000-0000" />
           </div>
 
           <div class="form-group-adv">
             <label class="form-label-adv" for="mensaje">Mensaje / Tipo de anuncio que te interesa *</label>
-            <textarea id="mensaje" class="form-control-adv" rows="5"
+            <textarea required id="mensaje" name="mensaje" maxlength="2000" class="form-control-adv" rows="5"
               placeholder="Cuéntanos qué tipo de publicidad te interesa, tu presupuesto y cualquier detalle adicional..."></textarea>
           </div>
 
-          <button type="submit" class="btn-submit-adv">
+          <input hidden name="sitio" autocomplete="off" tabindex="-1" />
+      <p role="status" aria-live="polite"></p>
+      <button type="submit" class="btn-submit-adv">
             <i class="fas fa-paper-plane"></i> Enviar consulta
           </button>
           <p class="form-hint mt-2">
             <i class="fas fa-info-circle"></i>
-            Se abrirá tu cliente de correo con la información prellenada.
+            Recibirás la respuesta en el correo que indiques.
           </p>
         </form>
       </div>
@@ -496,7 +480,6 @@
             <a href="#" class="footer-social-link" title="Facebook" aria-label="Facebook"><i class="fab fa-facebook-f"></i></a>
             <a href="#" class="footer-social-link" title="Instagram" aria-label="Instagram"><i class="fab fa-instagram"></i></a>
             <a href="#" class="footer-social-link" title="Twitter / X" aria-label="Twitter"><i class="fab fa-x-twitter"></i></a>
-            <a href="#" class="footer-social-link" title="WhatsApp" aria-label="WhatsApp"><i class="fab fa-whatsapp"></i></a>
           </div>
         </div>
 
@@ -529,31 +512,6 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <!-- Shared JS (theme toggle + footer year) -->
   <script src="app.js"></script>
-  <!-- Form submit -->
-  <script>
-    document.getElementById('form-contacto').addEventListener('submit', function (e) {
-      e.preventDefault();
-      const nombre  = document.getElementById('nombre').value.trim();
-      const email   = document.getElementById('email').value.trim();
-      const tel     = document.getElementById('telefono').value.trim();
-      const mensaje = document.getElementById('mensaje').value.trim();
-
-      if (!nombre || !email || !mensaje) {
-        alert('Por favor completa los campos obligatorios (*).');
-        return;
-      }
-
-      const subject = encodeURIComponent(`Consulta publicitaria — ${nombre}`);
-      const body = encodeURIComponent(
-        `Nombre / Empresa: ${nombre}\n` +
-        `Email: ${email}\n` +
-        (tel ? `Teléfono: ${tel}\n` : '') +
-        `\nMensaje:\n${mensaje}`
-      );
-
-      window.location.href = `mailto:contacto@tunumeroloteriard.com?subject=${subject}&body=${body}`;
-    });
-  </script>
-
+  <script src="contact.js"></script>
 </body>
 </html>

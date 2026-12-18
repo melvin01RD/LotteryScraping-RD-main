@@ -73,3 +73,6 @@ scraped_data/
 # Outputs temporales
 tmp/
 temp/
+
+# Informes locales de auditoría
+docs/auditoria-ramas/

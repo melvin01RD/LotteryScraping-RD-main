@@ -8,6 +8,7 @@
   "scripts": {
     "start": "concurrently \"python ../backend/app.py\" \"node src/server.js\"",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --verbose",
+    "test:contact": "node --test tests/contact.mjs",
     "test:e2e": "playwright test",
     "test:e2e:real": "playwright test --config=playwright.real.config.js"
   },

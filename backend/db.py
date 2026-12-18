@@ -31,6 +31,23 @@ def limit_statement_time(cursor):
 # QUERIES PRINCIPALES
 # ============================================================
 
+def public_table():
+    return 'public_draw_results' if os.getenv('ENLOTERIA_READ_ENABLED') == 'true' else 'lottery_results'
+
+
+def sync_info():
+    if public_table() == 'lottery_results':
+        return 'unknown', None
+    with get_connection() as conn, conn.cursor() as cur:
+        limit_statement_time(cur)
+        cur.execute("""SELECT last_synced_at, now()-last_synced_at > interval '15 minutes' AS stale
+                       FROM enloteria_sync_state WHERE provider='enloteria'""")
+        row = cur.fetchone()
+        if not row or not row['last_synced_at']:
+            return 'unknown', None
+        return ('stale' if row['stale'] else 'fresh'), row['last_synced_at'].isoformat()
+
+
 def get_results_by_date(date_str: str):
     """
     Busca resultados por fecha. Usado por el date picker.
@@ -41,9 +58,9 @@ def get_results_by_date(date_str: str):
     with get_connection() as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
-            cur.execute("""
+            cur.execute(f"""
                 SELECT lottery_id, draw_name, draw_date, numbers, extra, source
-                FROM lottery_results
+                FROM {public_table()}
                 WHERE draw_date = %s AND (lottery_id, draw_name) IN
                     (SELECT * FROM unnest(%s::text[], %s::text[]))
                 ORDER BY lottery_id, draw_name
@@ -60,10 +77,10 @@ def get_latest_results():
     with get_connection() as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
-            cur.execute("""
+            cur.execute(f"""
                 SELECT DISTINCT ON (lottery_id, draw_name)
                     lottery_id, draw_name, draw_date, numbers, extra
-                FROM lottery_results
+                FROM {public_table()}
                 WHERE draw_date BETWEEN %s AND %s AND (lottery_id, draw_name) IN
                     (SELECT * FROM unnest(%s::text[], %s::text[]))
                 ORDER BY lottery_id, draw_name, draw_date DESC
@@ -122,9 +139,9 @@ def search_number_in_results(number: int, months_back: int = 3):
     with get_connection() as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
-            cur.execute("""
+            cur.execute(f"""
                 SELECT lottery_id, draw_name, draw_date, numbers
-                FROM lottery_results
+                FROM {public_table()}
                 WHERE draw_date BETWEEN %s AND %s
                   AND (lottery_id, draw_name) IN (SELECT * FROM unnest(%s::text[], %s::text[]))
                   AND numbers @> %s::jsonb
@@ -139,8 +156,8 @@ def date_exists_in_db(date_str: str) -> bool:
     with get_connection() as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
-            cur.execute("""
-                SELECT 1 FROM lottery_results
+            cur.execute(f"""
+                SELECT 1 FROM {public_table()}
                 WHERE draw_date = %s AND draw_date BETWEEN %s AND %s
                   AND (lottery_id, draw_name) IN (SELECT * FROM unnest(%s::text[], %s::text[])) LIMIT 1
             """, (date_str, *bounds(), list(ACTIVE_DRAWS), list(ACTIVE_DRAWS.values())))
@@ -159,7 +176,8 @@ def archive_and_cleanup(months_to_keep: int = 12):
 
     Retorna dict con resultados de la operación.
     """
-    cutoff = datetime.now() - timedelta(days=months_to_keep * 30)
+    cutoff = datetime.combine(min(business_date() - timedelta(days=months_to_keep * 30),
+                                  bounds()[0]), datetime.min.time())
 
     with get_connection() as conn:
         with conn.cursor() as cur:

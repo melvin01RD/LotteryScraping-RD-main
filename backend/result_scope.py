@@ -1,9 +1,12 @@
 """Alcance público de resultados; el catálogo histórico no se modifica."""
 import os
 from datetime import date, datetime
+from pathlib import Path
+from dotenv import load_dotenv
 from zoneinfo import ZoneInfo
 
-RESULTS_YEAR = int(os.getenv('RESULTS_YEAR', '2026'))
+load_dotenv(Path(__file__).resolve().parent / ".env")
+START_YEAR = int(os.getenv('RESULTS_START_YEAR', '2026'))
 RESULTS_COUNTRY = os.getenv('RESULTS_COUNTRY', 'DO').upper()
 if RESULTS_COUNTRY != 'DO':
     raise ValueError('RESULTS_COUNTRY debe ser DO')
@@ -17,7 +20,7 @@ def business_date():
 
 def bounds(today=None):
     today = today or business_date()
-    return date(RESULTS_YEAR, 1, 1), min(today, date(RESULTS_YEAR, 12, 31))
+    return date(START_YEAR, 1, 1), today
 
 def allowed_date(value, today=None):
     minimum, maximum = bounds(today)

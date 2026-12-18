@@ -1,3 +1,4 @@
+import pytest
 from unittest.mock import patch
 import app
 
@@ -58,36 +59,39 @@ def test_health_is_lightweight(client):
     assert client.get('/health').get_json() == {'status': 'ok'}
 
 
+def test_today_retains_results_during_worker_outage(client, monkeypatch):
+    rows = [{'lottery_id':'9','draw_name':'Gana Más','numbers':[0,1,9]}]
+    monkeypatch.setattr(app, 'get_results_by_date', lambda _: rows)
+    monkeypatch.setattr(app, 'sync_info', lambda: ('stale','2026-12-17T10:00:00-04:00'))
+    monkeypatch.setattr(app, 'scrape_for_date', lambda _: pytest.fail('Unexpected scraping'))
+    response = client.get('/api/results/today').get_json()
+    assert response['results'] == rows
+    assert response['refresh_status'] == 'stale'
+    assert response['last_updated'] == '2026-12-17T10:00:00-04:00'
+
+
 def test_today_incrementally_refreshes_and_retains_on_failure(client, monkeypatch):
     day = app.business_date().isoformat()
-    app._last_refresh.clear()
-    clock = [1000]
     store = []
-    published = [3]
-    calls = []
-    monkeypatch.setenv('RESULTS_TTL_SECONDS', '300')
-    monkeypatch.setattr(app.time, 'monotonic', lambda: clock[0])
+    sync_state = ['fresh', '2026-12-17T10:00:00-04:00']
     monkeypatch.setattr(app, 'get_results_by_date', lambda _: list(store))
-    def scrape(_):
-        calls.append(1)
-        if published[0] == -1:
-            raise app.SourceError('timeout')
-        return [{'lottery_id': str(i), 'draw_name': str(i), 'draw_date': day,
-                 'numbers': [1, 2, 3], 'extra': None} for i in range(published[0])]
-    def save(rows, source):
-        for row in rows:
-            if not any(existing['lottery_id'] == row['lottery_id'] for existing in store):
-                store.append(row)
-    monkeypatch.setattr(app, 'scrape_for_date', scrape)
-    monkeypatch.setattr(app, 'save_results', save)
-    for count in (3, 5, 9, 18):
-        published[0] = count
-        assert len(client.get('/api/results/today').get_json()['results']) == count
-        assert len(client.get('/api/results/today').get_json()['results']) == count
-        clock[0] += 301
-    assert len(calls) == 4
-    published[0] = -1
-    response = client.get('/api/results/today')
-    assert response.get_json()['refresh_status'] == 'stale'
-    assert len(response.get_json()['results']) == 18
-    app._last_refresh.clear()
+    monkeypatch.setattr(app, 'sync_info', lambda: tuple(sync_state))
+    rows = [{'lottery_id': key, 'draw_name': name, 'draw_date': day,
+             'numbers': [1, 2, 3], 'extra': None}
+            for key, name in app.ACTIVE_DRAWS.items()]
+    with patch('app.scrape_for_date') as scrape, patch('app.save_results') as save:
+        # Un worker independiente publica progresivamente los resultados.
+        for count in (3, 5, 9, len(rows)):
+            store[:] = rows[:count]
+            for _ in range(2):
+                response = client.get('/api/results/today')
+                assert response.status_code == 200
+                assert response.get_json()['results'] == rows[:count]
+                assert response.get_json()['refresh_status'] == 'fresh'
+        # Una caída del worker conserva el último lote y marca la información obsoleta.
+        sync_state[0] = 'stale'
+        response = client.get('/api/results/today')
+        assert response.get_json()['refresh_status'] == 'stale'
+        assert response.get_json()['results'] == rows
+        scrape.assert_not_called()
+        save.assert_not_called()

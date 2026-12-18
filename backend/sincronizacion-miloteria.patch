@@ -1,0 +1,668 @@
+diff --git a/backend/.env.example b/backend/.env.example
+index 6eef354..d40eb5b 100644
+--- a/backend/.env.example
++++ b/backend/.env.example
+@@ -12,5 +12,6 @@ ENLOTERIA_API_TOKEN=coloca-tu-token-aqui
+ ENLOTERIA_API_URL=https://enloteria.com/api/v1
+ 
+ # Alcance público
+-RESULTS_YEAR=2026
++RESULTS_START_YEAR=2026
++ENLOTERIA_READ_ENABLED=false
+ RESULTS_COUNTRY=DO
+diff --git a/backend/app.py b/backend/app.py
+index f4c56a7..44cad29 100644
+--- a/backend/app.py
++++ b/backend/app.py
+@@ -13,9 +13,9 @@ import threading
+ import time
+ from zoneinfo import ZoneInfo
+ import requests
+-from result_scope import ACTIVE_DRAWS, RESULTS_YEAR, RESULTS_COUNTRY, allowed_date, bounds, default_date
++from result_scope import ACTIVE_DRAWS, RESULTS_COUNTRY, allowed_date, bounds, default_date
+ from db import (
+-    get_connection,
++    get_connection, sync_info,
+     limit_statement_time,
+     get_results_by_date,
+     save_results,
+@@ -160,9 +160,9 @@ port = int(os.environ.get("PORT", 5000))
+ @app.route('/api/results/config')
+ def results_config():
+     minimum, maximum = bounds()
+-    return jsonify({'year': RESULTS_YEAR, 'country': RESULTS_COUNTRY,
++    return jsonify({'year': maximum.year, 'country': RESULTS_COUNTRY,
+                     'min_date': minimum.isoformat(), 'max_date': maximum.isoformat(),
+-                    'default_date': default_date().isoformat() if default_date() else None})
++                    'default_date': maximum.isoformat() if maximum >= minimum else None})
+ 
+ @app.before_request
+ def scoped_legacy_results():
+@@ -521,8 +521,9 @@ def results_today():
+     today_str = day.isoformat()
+     try:
+         results = [row for row in get_results_by_date(today_str) if ACTIVE_DRAWS.get(str(row.get('lottery_id'))) == row.get('draw_name')]
++        status, updated = sync_info()
+         return jsonify({"date": today_str, "source": "database", "results": results,
+-                        "refresh_status": "unknown", "last_updated": None})
++                        "refresh_status": status, "last_updated": updated})
+     except Exception:
+         return jsonify({"error": "database_unavailable", "date": today_str}), 503
+ 
+diff --git a/backend/db.py b/backend/db.py
+index dca20e1..85c8842 100644
+--- a/backend/db.py
++++ b/backend/db.py
+@@ -31,6 +31,23 @@ def limit_statement_time(cursor):
+ # QUERIES PRINCIPALES
+ # ============================================================
+ 
++def public_table():
++    return 'public_draw_results' if os.getenv('ENLOTERIA_READ_ENABLED') == 'true' else 'lottery_results'
++
++
++def sync_info():
++    if public_table() == 'lottery_results':
++        return 'unknown', None
++    with get_connection() as conn, conn.cursor() as cur:
++        limit_statement_time(cur)
++        cur.execute("""SELECT last_synced_at, now()-last_synced_at > interval '15 minutes' AS stale
++                       FROM enloteria_sync_state WHERE provider='enloteria'""")
++        row = cur.fetchone()
++        if not row or not row['last_synced_at']:
++            return 'unknown', None
++        return ('stale' if row['stale'] else 'fresh'), row['last_synced_at'].isoformat()
++
++
+ def get_results_by_date(date_str: str):
+     """
+     Busca resultados por fecha. Usado por el date picker.
+@@ -41,9 +58,9 @@ def get_results_by_date(date_str: str):
+     with get_connection() as conn:
+         with conn.cursor() as cur:
+             limit_statement_time(cur)
+-            cur.execute("""
++            cur.execute(f"""
+                 SELECT lottery_id, draw_name, draw_date, numbers, extra, source
+-                FROM lottery_results
++                FROM {public_table()}
+                 WHERE draw_date = %s AND (lottery_id, draw_name) IN
+                     (SELECT * FROM unnest(%s::text[], %s::text[]))
+                 ORDER BY lottery_id, draw_name
+@@ -60,10 +77,10 @@ def get_latest_results():
+     with get_connection() as conn:
+         with conn.cursor() as cur:
+             limit_statement_time(cur)
+-            cur.execute("""
++            cur.execute(f"""
+                 SELECT DISTINCT ON (lottery_id, draw_name)
+                     lottery_id, draw_name, draw_date, numbers, extra
+-                FROM lottery_results
++                FROM {public_table()}
+                 WHERE draw_date BETWEEN %s AND %s AND (lottery_id, draw_name) IN
+                     (SELECT * FROM unnest(%s::text[], %s::text[]))
+                 ORDER BY lottery_id, draw_name, draw_date DESC
+@@ -122,9 +139,9 @@ def search_number_in_results(number: int, months_back: int = 3):
+     with get_connection() as conn:
+         with conn.cursor() as cur:
+             limit_statement_time(cur)
+-            cur.execute("""
++            cur.execute(f"""
+                 SELECT lottery_id, draw_name, draw_date, numbers
+-                FROM lottery_results
++                FROM {public_table()}
+                 WHERE draw_date BETWEEN %s AND %s
+                   AND (lottery_id, draw_name) IN (SELECT * FROM unnest(%s::text[], %s::text[]))
+                   AND numbers @> %s::jsonb
+@@ -139,8 +156,8 @@ def date_exists_in_db(date_str: str) -> bool:
+     with get_connection() as conn:
+         with conn.cursor() as cur:
+             limit_statement_time(cur)
+-            cur.execute("""
+-                SELECT 1 FROM lottery_results
++            cur.execute(f"""
++                SELECT 1 FROM {public_table()}
+                 WHERE draw_date = %s AND draw_date BETWEEN %s AND %s
+                   AND (lottery_id, draw_name) IN (SELECT * FROM unnest(%s::text[], %s::text[])) LIMIT 1
+             """, (date_str, *bounds(), list(ACTIVE_DRAWS), list(ACTIVE_DRAWS.values())))
+@@ -159,7 +176,8 @@ def archive_and_cleanup(months_to_keep: int = 12):
+ 
+     Retorna dict con resultados de la operación.
+     """
+-    cutoff = datetime.now() - timedelta(days=months_to_keep * 30)
++    cutoff = datetime.combine(min(business_date() - timedelta(days=months_to_keep * 30),
++                                  bounds()[0]), datetime.min.time())
+ 
+     with get_connection() as conn:
+         with conn.cursor() as cur:
+diff --git a/backend/migrations/003_public_results.sql b/backend/migrations/003_public_results.sql
+new file mode 100644
+index 0000000..6d7281b
+--- /dev/null
++++ b/backend/migrations/003_public_results.sql
+@@ -0,0 +1,17 @@
++-- Ejecutar después de 002. Los retiros ocultan la copia histórica sin borrarla.
++BEGIN;
++CREATE VIEW public_draw_results AS
++WITH current_draw AS (
++    SELECT DISTINCT ON (lottery_id, draw_date)
++           lottery_id, draw_name, draw_date, numbers, extra, result_status
++    FROM enloteria_results
++    ORDER BY lottery_id, draw_date, event_created_at DESC, event_id DESC
++)
++SELECT lottery_id, draw_name, draw_date, numbers, extra, 'enloteria'::text AS source
++FROM current_draw WHERE result_status='active'
++UNION ALL
++SELECT h.lottery_id, h.draw_name, h.draw_date, h.numbers, h.extra, h.source
++FROM lottery_results h
++WHERE NOT EXISTS (SELECT 1 FROM current_draw c
++                  WHERE c.lottery_id=h.lottery_id AND c.draw_date=h.draw_date);
++COMMIT;
+diff --git a/backend/result_scope.py b/backend/result_scope.py
+index 00c3957..d89af23 100644
+--- a/backend/result_scope.py
++++ b/backend/result_scope.py
+@@ -1,9 +1,12 @@
+ """Alcance público de resultados; el catálogo histórico no se modifica."""
+ import os
+ from datetime import date, datetime
++from pathlib import Path
++from dotenv import load_dotenv
+ from zoneinfo import ZoneInfo
+ 
+-RESULTS_YEAR = int(os.getenv('RESULTS_YEAR', '2026'))
++load_dotenv(Path(__file__).resolve().parent / ".env")
++START_YEAR = int(os.getenv('RESULTS_START_YEAR', '2026'))
+ RESULTS_COUNTRY = os.getenv('RESULTS_COUNTRY', 'DO').upper()
+ if RESULTS_COUNTRY != 'DO':
+     raise ValueError('RESULTS_COUNTRY debe ser DO')
+@@ -17,7 +20,7 @@ def business_date():
+ 
+ def bounds(today=None):
+     today = today or business_date()
+-    return date(RESULTS_YEAR, 1, 1), min(today, date(RESULTS_YEAR, 12, 31))
++    return date(START_YEAR, 1, 1), today
+ 
+ def allowed_date(value, today=None):
+     minimum, maximum = bounds(today)
+diff --git a/backend/scripts/sync_enloteria.py b/backend/scripts/sync_enloteria.py
+index e59d19d..aab4f2f 100644
+--- a/backend/scripts/sync_enloteria.py
++++ b/backend/scripts/sync_enloteria.py
+@@ -1,5 +1,6 @@
+-"""Inspección de eventos del proveedor sin escritura en la base existente."""
++"""Simulación por defecto, escritura solo con --apply."""
+ import argparse
++import time
+ import json
+ import sys
+ from collections import Counter
+@@ -18,9 +19,23 @@ def main():
+     parser.add_argument('--dry-run', action='store_true')
+     parser.add_argument('--apply', action='store_true')
+     parser.add_argument('--incremental', action='store_true')
++    parser.add_argument('--watch', action='store_true', help='Ejecutar cada cinco minutos')
+     args = parser.parse_args()
+-    if args.apply or args.incremental:
+-        parser.error('Persistencia incremental aún no disponible; no se ha autorizado ni validado una base aislada.')
++    if (args.watch or args.incremental) and not args.apply or (args.apply and args.dry_run):
++        parser.error('Usa --apply [--watch] o --dry-run por separado.')
++    if args.apply:
++        from services.sync import synchronize
++        while True:
++            try:
++                report = synchronize(EnLoteriaClient(), args.days)
++                print(json.dumps(report), flush=True)
++                status = 0
++            except Exception as exc:
++                print('Sincronización fallida:', type(exc).__name__, file=sys.stderr, flush=True)
++                status = 1
++            if not args.watch:
++                return status
++            time.sleep(300)
+     start = (datetime.now(ZoneInfo('America/Santo_Domingo')) - timedelta(days=args.days)).isoformat()
+     try:
+         pages = EnLoteriaClient().pages(since_time=start)
+@@ -52,8 +67,7 @@ def main():
+                     counts[row['event_type']] += 1
+                     mapped.add(row['lottery_id'])
+                     normalized.append(row)
+-        # Read-only comparison against current rows; event history is unavailable
+-        # until a dedicated migration and isolated QA validation exist.
++        # Comparación de solo lectura contra los resultados publicados.
+         estimate = Counter()
+         try:
+             from db import get_results_by_date
+@@ -80,7 +94,7 @@ def main():
+                   'provider_lotteries': len(providers), 'mapped_internal_ids': sorted(mapped, key=int),
+                   'pending_provider_lotteries': len(pending), 'pending': dict(pending),
+                   'read_only_comparison': dict(estimate),
+-                  'insert_update_estimate': 'aproximación por identidad y fecha; no hay ledger de eventos ni se autorizan escrituras'}
++                  'insert_update_estimate': 'aproximación por identidad y fecha; sin escrituras en esta simulación'}
+         print(json.dumps(report, ensure_ascii=False, indent=2))
+         return 0
+     except ProviderError as exc:
+diff --git a/backend/services/sync.py b/backend/services/sync.py
+new file mode 100644
+index 0000000..ace2d0f
+--- /dev/null
++++ b/backend/services/sync.py
+@@ -0,0 +1,71 @@
++"""Ingesta incremental. El marcador solo avanza al confirmar el lote completo."""
++from contextlib import closing
++from collections import Counter
++from datetime import timedelta
++from psycopg2.extras import Json
++
++from db import get_connection, limit_statement_time
++from services.lottery_normalizer import normalize
++
++
++def persist(cur, event, row):
++    cur.execute("""
++        INSERT INTO enloteria_events(event_id,event_type,event_created_at,payload,mapping_status)
++        VALUES (%s,%s,%s,%s,'mapped') ON CONFLICT DO NOTHING
++    """, (row['provider_event_id'], row['event_type'], row['provider_event_created_at'], Json(event)))
++    if not cur.rowcount:
++        return 'duplicate'
++    deleted = row['event_type'] == 'drawing.deleted'
++    cur.execute("""
++        INSERT INTO enloteria_results AS old
++        (provider_lottery_id,provider_drawing_id,lottery_id,draw_name,draw_date,
++         numbers,result_status,event_id,event_created_at)
++        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
++        ON CONFLICT (provider_lottery_id,provider_drawing_id) DO UPDATE
++        SET draw_date=excluded.draw_date,numbers=excluded.numbers,
++            result_status=excluded.result_status,event_id=excluded.event_id,
++            event_created_at=excluded.event_created_at
++        WHERE excluded.event_created_at >= old.event_created_at
++    """, (row['provider_lottery_id'], row['provider_drawing_id'], row['lottery_id'],
++          row['draw_name'], row['draw_date'], None if deleted else Json(list(map(int, row['numbers']))),
++          'deleted' if deleted else 'active', row['provider_event_id'], row['provider_event_created_at']))
++    return row['event_type'] if cur.rowcount else 'older'
++
++
++def synchronize(client, days=7):
++    # Nunca mantener una transacción abierta durante la paginación HTTP.
++    with closing(get_connection()) as conn, conn, conn.cursor() as cur:
++        limit_statement_time(cur)
++        cur.execute("""SELECT now() AS started, (SELECT last_synced_at FROM
++                       enloteria_sync_state WHERE provider='enloteria') AS previous""")
++        state = cur.fetchone()
++    previous = state['previous']
++    start = (previous - timedelta(minutes=15) if previous else
++             state['started'] - timedelta(days=days))
++    counts = Counter()
++    batch = []
++    for page in client.pages(since_time=start.isoformat()):
++        counts['pages'] += 1
++        for event in page['events']:
++            row, error = normalize(event)
++            if error in ('unmapped', 'excluded_country', 'synthetic_or_invalid'):
++                counts[error] += 1
++            elif error:
++                raise ValueError(error)
++            else:
++                batch.append((event, row))
++    if not counts['pages']:
++        raise ValueError('missing_page')
++    with closing(get_connection()) as conn, conn, conn.cursor() as cur:
++        limit_statement_time(cur)
++        cur.execute("""INSERT INTO enloteria_sync_state(provider) VALUES ('enloteria')
++                       ON CONFLICT DO NOTHING""")
++        cur.execute("""SELECT last_synced_at FROM enloteria_sync_state
++                       WHERE provider='enloteria' FOR UPDATE""")
++        if cur.fetchone()['last_synced_at'] != previous:
++            return {'skipped_concurrent': 1}
++        for event, row in batch:
++            counts[persist(cur, event, row)] += 1
++        cur.execute("""UPDATE enloteria_sync_state SET last_synced_at=%s
++                       WHERE provider='enloteria'""", (state['started'],))
++    return dict(counts)
+diff --git a/backend/tests/test_result_scope.py b/backend/tests/test_result_scope.py
+index f94093f..24c8a57 100644
+--- a/backend/tests/test_result_scope.py
++++ b/backend/tests/test_result_scope.py
+@@ -16,19 +16,20 @@ def event(day, country='DO'):
+     (date(2026,1,1), date(2026,1,1), True),
+     (date(2026,12,31), date(2026,12,30), False),
+     (date(2026,12,31), date(2027,1,1), True),
+-    (date(2027,1,1), date(2027,1,1), False),
++    (date(2027,1,1), date(2027,1,1), True),
+ ])
+ def test_date_bounds(day, now, expected):
+     assert allowed_date(day, now) is expected
+ 
+ 
+ def test_default_outside_year():
+-    assert default_date(date(2027,1,1)) == date(2026,12,31)
++    assert default_date(date(2027,1,1)) == date(2027,1,1)
+     assert default_date(date(2025,12,31)) is None
+     assert len(ACTIVE_DRAWS) == 11
+ 
+ 
+-def test_normalizer_country_zero_and_real_draw_date():
++@patch('result_scope.business_date', return_value=date(2026,12,31))
++def test_normalizer_country_zero_and_real_draw_date(clock):
+     row, error = normalize(event('2026-01-01'))
+     assert error is None and row['lottery_id'] == '9' and row['numbers'][0] == '00'
+     assert normalize(event('2025-12-31'))[1] == 'invalid_result'
+@@ -37,7 +38,8 @@ def test_normalizer_country_zero_and_real_draw_date():
+     assert normalize({**event('2026-01-01'), 'test':True})[1] == 'synthetic_or_invalid'
+ 
+ 
+-def test_public_routes_reject_outside_year_and_international(client):
++@patch('result_scope.business_date', return_value=date(2026,12,31))
++def test_public_routes_reject_outside_year_and_international(clock, client):
+     assert client.get('/api/results/date/2025-12-31').status_code == 400
+     assert client.get('/api/results/date/2027-01-01').status_code == 400
+     with patch('app.scraping') as scrape:
+@@ -50,3 +52,14 @@ def test_public_today_filters_international_even_when_db_is_mocked(client):
+             {'lottery_id':'9','draw_name':'Gana Más','numbers':[0,1,9]}]
+     with patch('app.get_results_by_date', return_value=rows):
+         assert [r['lottery_id'] for r in client.get('/api/results/today').json['results']] == ['9']
++
++
++@pytest.mark.parametrize('day', [date(2027,1,1),date(2027,2,1),date(2028,2,29),date(2028,3,1)])
++def test_rolling_config(client, day):
++    with patch('result_scope.business_date', return_value=day):
++        config = client.get('/api/results/config').json
++        assert config['min_date']=='2026-01-01'
++        assert config['year']==day.year
++        assert config['max_date']==config['default_date']==day.isoformat()
++        assert client.get('/api/results/today').json['date']==day.isoformat()
++        assert normalize(event(day.isoformat()))[1] is None
+diff --git a/backend/tests/test_sprint_security_integrity.py b/backend/tests/test_sprint_security_integrity.py
+index 38c2c22..d780f88 100644
+--- a/backend/tests/test_sprint_security_integrity.py
++++ b/backend/tests/test_sprint_security_integrity.py
+@@ -1,3 +1,4 @@
++import pytest
+ from unittest.mock import patch
+ import app
+ 
+@@ -58,36 +59,12 @@ def test_health_is_lightweight(client):
+     assert client.get('/health').get_json() == {'status': 'ok'}
+ 
+ 
+-def test_today_incrementally_refreshes_and_retains_on_failure(client, monkeypatch):
+-    day = app.business_date().isoformat()
+-    app._last_refresh.clear()
+-    clock = [1000]
+-    store = []
+-    published = [3]
+-    calls = []
+-    monkeypatch.setenv('RESULTS_TTL_SECONDS', '300')
+-    monkeypatch.setattr(app.time, 'monotonic', lambda: clock[0])
+-    monkeypatch.setattr(app, 'get_results_by_date', lambda _: list(store))
+-    def scrape(_):
+-        calls.append(1)
+-        if published[0] == -1:
+-            raise app.SourceError('timeout')
+-        return [{'lottery_id': str(i), 'draw_name': str(i), 'draw_date': day,
+-                 'numbers': [1, 2, 3], 'extra': None} for i in range(published[0])]
+-    def save(rows, source):
+-        for row in rows:
+-            if not any(existing['lottery_id'] == row['lottery_id'] for existing in store):
+-                store.append(row)
+-    monkeypatch.setattr(app, 'scrape_for_date', scrape)
+-    monkeypatch.setattr(app, 'save_results', save)
+-    for count in (3, 5, 9, 18):
+-        published[0] = count
+-        assert len(client.get('/api/results/today').get_json()['results']) == count
+-        assert len(client.get('/api/results/today').get_json()['results']) == count
+-        clock[0] += 301
+-    assert len(calls) == 4
+-    published[0] = -1
+-    response = client.get('/api/results/today')
+-    assert response.get_json()['refresh_status'] == 'stale'
+-    assert len(response.get_json()['results']) == 18
+-    app._last_refresh.clear()
++def test_today_retains_results_during_worker_outage(client, monkeypatch):
++    rows = [{'lottery_id':'9','draw_name':'Gana Más','numbers':[0,1,9]}]
++    monkeypatch.setattr(app, 'get_results_by_date', lambda _: rows)
++    monkeypatch.setattr(app, 'sync_info', lambda: ('stale','2026-12-17T10:00:00-04:00'))
++    monkeypatch.setattr(app, 'scrape_for_date', lambda _: pytest.fail('Unexpected scraping'))
++    response = client.get('/api/results/today').get_json()
++    assert response['results'] == rows
++    assert response['refresh_status'] == 'stale'
++    assert response['last_updated'] == '2026-12-17T10:00:00-04:00'
+diff --git a/backend/tests/test_sync_postgres.py b/backend/tests/test_sync_postgres.py
+new file mode 100644
+index 0000000..77751d1
+--- /dev/null
++++ b/backend/tests/test_sync_postgres.py
+@@ -0,0 +1,81 @@
++"""Prueba opcional con PostgreSQL local exclusivo de QA (LOTTERY_TEST_DSN)."""
++import os
++from uuid import uuid4
++from pathlib import Path
++import psycopg2
++from datetime import date
++from unittest.mock import Mock
++import pytest
++import db
++from services.sync import synchronize
++from services.enloteria_client import ProviderError
++
++
++def event(i, kind='published', first='00'):
++    return {'id': str(i), 'type': 'drawing.'+kind, 'created_at': f'2027-01-01T04:0{i}:00Z',
++            'data': {'lottery': {'id':0,'slug':'gana-mas','company':'Lotería Nacional','country':'DO'},
++                     'drawing': {'id':1,'date':'2027-01-01','numbers':[first,'01','09']}}}
++
++
++@pytest.fixture
++def local_pg(monkeypatch):
++    dsn = os.getenv('LOTTERY_TEST_DSN')
++    if not dsn:
++        pytest.skip('Se requiere LOTTERY_TEST_DSN local')
++    assert psycopg2.extensions.parse_dsn(dsn)['host'] == '127.0.0.1'
++    schema = 'sync_test_' + uuid4().hex
++    conn = psycopg2.connect(dsn)
++    conn.autocommit = True
++    with conn.cursor() as cur:
++        cur.execute('CREATE SCHEMA ' + schema)
++        try:
++            monkeypatch.setattr(db, 'DATABASE_URL', psycopg2.extensions.make_dsn(
++                dsn, options='-csearch_path=' + schema))
++            yield
++        finally:
++            cur.execute('DROP SCHEMA ' + schema + ' CASCADE')
++    conn.close()
++
++
++def test_sync(local_pg, monkeypatch):
++    monkeypatch.setenv('ENLOTERIA_READ_ENABLED','true')
++    monkeypatch.setattr('result_scope.business_date', lambda: date(2027,1,1))
++    with db.get_connection() as conn, conn.cursor() as cur:
++        cur.execute("""CREATE TABLE lottery_results(lottery_id text,draw_name text,
++                    draw_date date,numbers jsonb,extra text,source text);
++                    INSERT INTO lottery_results VALUES
++                    ('9','Gana Más','2026-12-31','[9,9,9]',null,'legacy'),
++                    ('9','Gana Más','2027-01-01','[8,8,8]',null,'legacy')""")
++        for name in ('002_enloteria.sql','003_public_results.sql'):
++            cur.execute((Path(__file__).resolve().parents[1]/'migrations'/name).read_text(encoding='utf8'))
++    client = Mock()
++    def run(*events):
++        client.pages.return_value = [{'events': events}]
++        return synchronize(client)
++    def today():
++        return db.get_results_by_date('2027-01-01')
++    assert run(event(1),event(1))['duplicate']==1
++    assert today()[0]['numbers']==[0,1,9]
++    run(event(3,'updated','99'), event(2))
++    assert today()[0]['numbers']==[99,1,9]
++    assert db.get_results_by_date('2026-12-31')[0]['numbers']==[9,9,9]
++    before = db.sync_info()
++    assert before[0]=='fresh'
++    def broken():
++        yield {'events':[event(4,'deleted')]}
++        raise ProviderError('offline')
++    client.pages.return_value=broken()
++    with pytest.raises(ProviderError):
++        synchronize(client)
++    assert db.sync_info()==before and today()[0]['numbers']==[99,1,9]
++    # Fallo después de la primera escritura: ni el lote ni la marca deben persistir.
++    with db.get_connection() as conn, conn.cursor() as cur:
++        cur.execute("ALTER TABLE enloteria_events ADD CHECK (event_id <> '5')")
++    with pytest.raises(psycopg2.errors.CheckViolation):
++        run(event(4,'deleted'), event(5))
++    assert db.sync_info()==before and today()[0]['numbers']==[99,1,9]
++    run(event(4,'deleted'))
++    assert not today()
++    assert run(event(1))['duplicate']==1 and not today()
++    monkeypatch.setenv('ENLOTERIA_READ_ENABLED','false')
++    assert today()[0]['numbers']==[8,8,8]
+diff --git a/docs/sincronizacion.md b/docs/sincronizacion.md
+new file mode 100644
+index 0000000..8b6e2d3
+--- /dev/null
++++ b/docs/sincronizacion.md
+@@ -0,0 +1,39 @@
++# MiLotería · Actualización automática
++
++El histórico comienza en enero de 2026. El límite superior sigue el día de Santo Domingo. RESULTS_YEAR deja de utilizarse. RESULTS_START_YEAR fija el primer año visible y protegido del archivado, por defecto 2026. Revisar la política de retención y el espacio antes de activar el archivado. La vista conserva el detalle desde ese año y da prioridad a los datos del proveedor sin modificar los resultados anteriores.
++
++## Activación única en QA
++
++1. Trabajar desde la raíz con las dependencias de backend/requirements.txt instaladas. Configurar backend/.env con DATABASE_URL de QA, ENLOTERIA_API_TOKEN y ENLOTERIA_API_URL=https://enloteria.com/api/v1. Mantener ENLOTERIA_READ_ENABLED=false inicialmente. No subir secretos.
++2. En una rama aislada de Neon con el esquema original lottery_results, ejecutar backend/migrations/002_enloteria.sql si todavía no existe y después backend/migrations/003_public_results.sql. Validar tipos de columnas y permisos. El ensayo local usó PostgreSQL 16 con un esquema de prueba mínimo.
++3. Ejecutar en PowerShell desde la raíz.
++
++~~~powershell
++python backend/scripts/sync_enloteria.py --dry-run --days 7
++python backend/scripts/sync_enloteria.py --apply --days 7
++~~~
++
++4. Comparar los datos de public_draw_results con el proveedor. Revisar conteos unmapped y excluded_country. No asume equivalencias de Loto combinado. El primer ciclo cubre siete días de eventos por defecto. No reconstruye resultados históricos faltantes de todo 2026.
++5. Activar ENLOTERIA_READ_ENABLED=true en Flask y reiniciar el servicio. Consultar /api/results/config y /api/results/today. Verificar date, last_updated y refresh_status. La marca indica el inicio del último ciclo confirmado, no garantiza que todos los sorteos hayan publicado.
++6. Configurar **un único servicio persistente** con reinicio automático, las mismas variables de entorno y el comando siguiente desde la raíz.
++
++~~~powershell
++python backend/scripts/sync_enloteria.py --apply --watch
++~~~
++
++Como alternativa, programar únicamente --apply cada cinco minutos en un cron administrado. El modo --watch espera cinco minutos tras cada intento y requiere un proceso activo. No depende del navegador. Verificar el intervalo frente a la cuota de la API. El proceso local se detiene al apagar el equipo. Para producción repetir la configuración validada con credenciales y base propias.
++
++## Verificación
++
++Comprobar dos ciclos y una reanudación. Validar los cambios de día, el historial y la presentación de resultados retirados. El trabajador reconsulta 15 minutos antes de la última marca. Una página fallida o un error de escritura impiden avanzar la marca. Si pasan 15 minutos sin éxito el estado cambia a stale. Supervisar los errores y la edad de last_updated. Un evento inválido de un sorteo mapeado bloquea el lote hasta resolverlo. Tras una interrupción prolongada revisar la retención del proveedor y el límite de 100 páginas.
++
++~~~powershell
++node --test frontend/tests/rollover.mjs
++python -m pytest -q backend/tests/test_result_scope.py backend/tests/test_sync_postgres.py
++~~~
++
++La prueba PostgreSQL requiere LOTTERY_TEST_DSN de una instancia de pruebas en 127.0.0.1 con permiso para crear un esquema temporal. Sin esa variable se omite.
++
++## Reversión
++
++Detener el trabajador y cambiar ENLOTERIA_READ_ENABLED=false. Reiniciar Flask. La lectura vuelve a lottery_results. Conservar las tablas y la marca de progreso para poder reanudar. Si se necesita revertir el esquema, retirar primero la vista public_draw_results y evaluar el respaldo de los eventos antes de cualquier eliminación.
+diff --git a/frontend/public/app.js b/frontend/public/app.js
+index f0cde6a..8e79630 100644
+--- a/frontend/public/app.js
++++ b/frontend/public/app.js
+@@ -13,7 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
+   ];
+   const grid = document.querySelector('main.main-content > .row'), picker = $('fecha-picker'), error = $('global-error');
+   const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+-  let minDate='2026-01-01', maxDate=()=>today()<'2026-12-31'?today():'2026-12-31';
++  let minDate='2026-01-01', maxDate=today, lastDay=today();
+   const permitted=()=>maxDate()>=minDate;
+   const defaultDate=()=>permitted()?maxDate():null;
+   const shift = (date, days) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); };
+@@ -31,7 +31,7 @@ document.addEventListener('DOMContentLoaded', () => {
+   function mode(value) { document.body.classList.toggle('light-mode',value==='light'); if ($('toggleDarkMode')) { $('toggleDarkMode').textContent=value==='light'?'☾':'☀'; $('toggleDarkMode').setAttribute('aria-label',value==='light'?'Modo oscuro':'Modo claro'); } }
+   mode(localStorage.getItem('color-mode') || 'dark');
+   $('toggleDarkMode')?.addEventListener('click',()=>{ const v=document.body.classList.contains('light-mode')?'dark':'light'; localStorage.setItem('color-mode',v); mode(v); });
+-  if ($('footer-year')) $('footer-year').textContent=new Date().getFullYear();
++  if ($('footer-year')) $('footer-year').textContent=today().slice(0,4);
+   document.querySelectorAll('.nav-scroll[data-target]').forEach(a=>a.addEventListener('click',e=>{ const target=$(a.dataset.target); if(target){e.preventDefault();target.scrollIntoView({behavior:'smooth'});} }));
+   function render(results, payload={}) {
+     if (!grid) return;
+@@ -65,9 +65,27 @@ document.addEventListener('DOMContentLoaded', () => {
+   $('btn-hoy')?.addEventListener('click',()=>select(defaultDate())); $('btn-ayer')?.addEventListener('click',()=>select(shift(defaultDate()||minDate,-1)));
+   $('btn-anterior')?.addEventListener('click',()=>select(shift(selected,-1))); $('btn-siguiente')?.addEventListener('click',()=>select(shift(selected,1)));
+   $('btn-refresh')?.addEventListener('click',()=>load(selected,true));
+-  setInterval(()=>{if(!document.hidden&&selected===today())load(selected,true);},60000);
+-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&selected===today())load(selected,true);});
+-  if(grid) fetch('/api/results/config').then(r=>r.ok?r.json():null).then(config=>{if(config?.min_date&&config?.max_date){minDate=config.min_date;const cap=config.max_date;maxDate=()=>cap;} selected=defaultDate();select(selected);}).catch(()=>select(selected));
++  function refreshDay(){
++    if(document.hidden || !grid) return;
++    const day=today();
++    if(day!==lastDay){
++      const follow=selected===lastDay;
++      lastDay=day;
++      if(picker) picker.max=day;
++      if(prior) prior.max=day;
++      if($('footer-year')) $('footer-year').textContent=day.slice(0,4);
++      if(follow){ select(day); return; }
++    }
++    if(selected===day) load(day,true);
++  }
++  setInterval(refreshDay,60000);
++  document.addEventListener('visibilitychange',refreshDay);
++  if(grid) fetch('/api/results/config',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(config=>{
++    if(config?.min_date) minDate=config.min_date;
++    lastDay=today();
++    if(prior) prior.min=minDate;
++    select(defaultDate());
++  }).catch(()=>select(defaultDate()));
+   const inputs=['num1','num2','num3'].map($).filter(Boolean);
+   inputs.forEach((input,i)=>input.addEventListener('input',()=>{input.value=input.value.replace(/\D/g,'').slice(0,2);if(input.value.length===2)inputs[i+1]?.focus();}));
+   $('btn-consultar')?.addEventListener('click',()=>{const target=$('consultar-resultados');if(!target)return;target.replaceChildren();const query=inputs.map(i=>i.value).filter(Boolean).map(num);
+diff --git a/frontend/tests/rollover.mjs b/frontend/tests/rollover.mjs
+new file mode 100644
+index 0000000..c617f70
+--- /dev/null
++++ b/frontend/tests/rollover.mjs
+@@ -0,0 +1,48 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { runInNewContext } from 'node:vm';
++import { setImmediate } from 'node:timers/promises';
++
++const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
++for (const [start,end] of [['2026-12-31','2027-01-01'],['2027-01-31','2027-02-01'],
++  ['2028-02-28','2028-02-29'],['2028-02-29','2028-03-01']]) {
++  test('Medianoche dominicana '+start, async () => {
++    let now=Date.parse(start+'T23:59:40-04:00'), tick;
++    class Clock extends Date {
++      constructor(...args){ super(...(args.length ? args : [now])); }
++    }
++    const element=()=>({dataset:{},style:{setProperty(){}},append(){},replaceChildren(){},
++      addEventListener(type,fn){this[type]=fn;}});
++    const picker=element(),prior=element(),grid=element();
++    const nodes={'fecha-picker':picker,'fecha-anteriores':prior};
++    const document={...element(),getElementById:id=>nodes[id],querySelector:()=>grid,
++      querySelectorAll:()=>[],createElement:element,body:{classList:{toggle(){}}}};
++    const calls=[];
++    runInNewContext(source,{Date:Clock,document,localStorage:{getItem:()=>null},
++      setInterval(fn){tick=fn;},fetch:async url=>{
++        calls.push(url);
++        return {ok:true,json:async()=>({min_date:'2026-01-01',max_date:start,results:[]})};
++      }});
++    document.DOMContentLoaded();
++    await setImmediate();
++    assert.equal(picker.value,start);
++    now+=60000;
++    document.hidden=true;
++    tick();
++    document.hidden=false;
++    document.visibilitychange();
++    await setImmediate();
++    assert.equal(picker.value,end);
++    assert.equal(picker.max,end);
++    assert.equal(prior.max,end);
++    assert.equal(calls.filter(url=>url.endsWith('/today')).length,2);
++    picker.value=start;
++    picker.change();
++    await setImmediate();
++    now+=86400000;
++    tick();
++    assert.equal(picker.value,start);
++    assert.equal(calls.at(-1),'/api/results/date/'+start);
++  });
++}
