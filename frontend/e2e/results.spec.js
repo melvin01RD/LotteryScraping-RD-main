@@ -25,7 +25,7 @@ test('tarjetas individuales, ceros y extras', async ({page}) => {
 });
 
 test('fecha histórica, hoy, ayer y búsqueda de 00', async ({page}) => {
-  await page.goto('/'); await page.locator('#fecha-picker').fill('2026-03-14');
+  await page.goto('/'); await page.locator('#fecha-picker').fill('2026-03-14'); await page.locator('#fecha-picker').blur();
   await expect(page.locator('#hero-title')).toContainText('14/03/2026');
   await page.locator('#num1').fill('00'); await page.locator('#btn-consultar').click();
   await expect(page.locator('#consultar-resultados')).toContainText('Gana Más');
@@ -33,7 +33,7 @@ test('fecha histórica, hoy, ayer y búsqueda de 00', async ({page}) => {
   await page.locator('#btn-hoy').click(); await expect(page.locator('#hero-title')).toHaveText('Resultados de Hoy');
   const today = await page.locator('#fecha-picker').inputValue();
   await page.locator('#btn-ayer').click(); expect(await page.locator('#fecha-picker').inputValue()).not.toBe(today);
-  await page.locator('#fecha-picker').fill('2099-01-01'); await expect(page.locator('#global-error')).toBeVisible();
+  await page.locator('#fecha-picker').fill('2099-01-01'); await page.locator('#fecha-picker').blur(); await expect(page.locator('#global-error')).toBeVisible();
 });
 
 test('fallo temporal conserva resultados y refresh manual', async ({page}) => {
@@ -72,7 +72,9 @@ test('respuesta lenta no sobrescribe una fecha elegida después', async ({page})
   });
   await page.goto('/'); await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
   await page.locator('#fecha-picker').fill('2026-03-13');
+  await page.locator('#fecha-picker').blur();
   await page.locator('#fecha-picker').fill('2026-03-14');
+  await page.locator('#fecha-picker').blur();
   await expect(page.locator('#hero-title')).toContainText('14/03/2026');
   await page.waitForTimeout(1500);
   await expect(page.locator('[data-draw-id="13"]')).toContainText('76');

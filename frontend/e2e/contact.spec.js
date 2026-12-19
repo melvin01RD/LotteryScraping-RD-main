@@ -3,6 +3,13 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { contactRouter } from '../src/contact.js';
 
+function closeTestServer(server) {
+  return new Promise((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve());
+    server.closeAllConnections();
+  });
+}
+
 for (const pageName of ['advertise.html', 'pages/contacto.html']) {
   test('Consulta sin cliente de correo — ' + pageName, async ({ page }) => {
     const calls = [];
@@ -18,7 +25,7 @@ for (const pageName of ['advertise.html', 'pages/contacto.html']) {
       await new Promise(resolve => server.once('listening', resolve));
       const origin = 'http://127.0.0.1:' + server.address().port;
       await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
-      await page.goto(origin + '/' + pageName);
+      await page.goto(origin + '/' + pageName, { waitUntil: 'domcontentloaded' });
       if (pageName === 'advertise.html') {
         for (const plan of ['Banner Superior', 'Patrocinio', 'Banner Lateral']) {
           await page.locator('[data-plan="' + plan + '"]').click();
@@ -39,7 +46,8 @@ for (const pageName of ['advertise.html', 'pages/contacto.html']) {
       expect(calls).toHaveLength(2);
       expect(calls[0].headers['Idempotency-Key']).toEqual(calls[1].headers['Idempotency-Key']);
     } finally {
-      server.close();
+      await page.close();
+      await closeTestServer(server);
     }
   });
 }
@@ -56,7 +64,7 @@ for (const pageName of ['advertise.html', 'pages/contacto.html']) {
           await page.setViewportSize({ width, height });
           await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
           await page.addInitScript(value => localStorage.setItem('color-mode', value), mode);
-          await page.goto(`${origin}/${pageName}`);
+          await page.goto(`${origin}/${pageName}`, { waitUntil: 'domcontentloaded' });
           await expect(page.locator('body')).toHaveClass(mode === 'light' ? /light-mode/ : /^(?!.*light-mode).*$/);
           await expect(page.locator('[data-contact]')).toBeVisible();
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -70,7 +78,8 @@ for (const pageName of ['advertise.html', 'pages/contacto.html']) {
           await page.locator('#toggleDarkMode').click();
           await expect(page.locator('body')).toHaveClass(mode === 'dark' ? /light-mode/ : /^(?!.*light-mode).*$/);
         } finally {
-          await new Promise(resolve => server.close(resolve));
+          await page.close();
+          await closeTestServer(server);
         }
       });
     }

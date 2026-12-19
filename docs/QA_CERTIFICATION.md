@@ -1,5 +1,19 @@
 # Certificación QA — Sprint 02
 
+## Sprint 02.4 — evidencia adicional (2026-12-19)
+
+La rama de trabajo parte de `origin/main` `03d3c8046eea6c90fa2016b3c4c922c5c7c80ad2`, que contiene el PR 4. En QA se verificaron identidad y certificado antes de sincronizar. El proveedor real entregó diez eventos publicados aún no almacenados: eventos y resultados pasaron de 295 a 305, y la vista de 439 a 449. Una página Chromium abierta antes de sincronizar actualizó automáticamente cinco resultados de la fecha actual sin recargar, conservó los anteriores y presentó los mismos números que la API. No se usaron respuestas simuladas para esta comprobación. La segunda ejecución mantuvo 305/305/449; duplicados: cero; los 144 registros originales conservaron su huella. Las marcas de sincronización pueden cambiar aun sin eventos nuevos. Queda pendiente verificar que el proveedor haya publicado un resultado después del inicio de la ejecución, por lo que AC-INC-09, AC-INC-10, AC-DB-20 y AC-S024-06 permanecen pendientes bajo el requisito temporal estricto, aunque el flujo de datos reales en QA sí se observó.
+
+Dos regresiones consecutivas: en cada una, 123 Pytest (incluidas integraciones con PostgreSQL aislado), 15 Jest, 10 Node Test Runner y 32 Playwright Chromium; total 180 aprobadas por ejecución, sin omisiones en esas suites. La repetición adicional de contacto/publicidad pasó 30/30. Aparecen cuatro advertencias de compatibilidad futura de fixtures con pytest 10. La cobertura medida de aplicación, scripts y servicios fue 604/958 sentencias, 63%; no equivale a cobertura de ramas ni del frontend.
+
+Firefox y WebKit: 64/64 aprobadas en cada repetición final. La primera ejecución tuvo 62 aprobadas y dos fallos WebKit: el selector de fecha emite `change` al perder foco; la prueba había omitido ese paso. Se comprobó la secuencia real `input`, `change`, `blur` y se añadió la pérdida de foco sin eliminar aserciones. También hubo un timeout intermitente de publicidad en una regresión posterior, sin acción concreta ni causa concluyente en el reporte. Se hizo explícita la espera DOM y se reforzó el cierre de la página, servidor y sus propias conexiones, sin reducir verificaciones. Después, las 30 repeticiones específicas y dos regresiones completas aprobaron; no se asegura que el fallo intermitente haya desaparecido definitivamente.
+
+AC-S024-08: posteriormente al ajuste se ejecutaron dos pasadas integrales consecutivas, cada una con 123 Pytest, 15 Jest, 10 Node y 96 Playwright (32 en cada uno de Chromium, Firefox y WebKit): 244/244 aprobadas por pasada, sin omisiones. Los logs temporales no forman parte del repositorio.
+
+En npm, la auditoría de producción previa informó 12 vulnerabilidades (una crítica, cinco altas, seis moderadas); con los lockfiles revisados: cuatro moderadas, ninguna alta o crítica. Auditoría completa frontend: 22 moderadas incluidas dependencias de desarrollo. Auditoría raíz completa: cero. En Python, pip-audit evaluó 28 paquetes instalados sin vulnerabilidades conocidas; `requirements.txt` no fija versiones, por lo que la auditoría no garantiza futuras instalaciones. No se usó `--force`.
+
+Mediciones locales QA, cinco peticiones secuenciales por ruta mientras otras pruebas estaban activas, sin errores: medianas Flask health 26 ms, ready 575 ms, today 1197 ms; Express health 16 ms, ready 590 ms, today 1287 ms y raíz 26 ms. Son mediciones pequeñas, no una prueba de carga ni una garantía de producción.
+
 ## Sprint 02.3 — sincronización incremental
 
 La identidad de la rama Neon QA se revalidó mediante los identificadores de la sesión SQL, comparados con los facilitados por el propietario. El endpoint no coincide con los endpoints de producción configurados localmente; se verificó el certificado. La línea base fue 144 históricos, 295 eventos, 295 resultados, 439 filas en la vista y ningún estado incremental.
