@@ -1,28 +1,28 @@
+# Prueba temporal Sprint 02.4: SOLO QA. Restaurar tras la certificación.
 name: Sincronización EnLoteria
 
 on:
-  schedule:
-    # UTC, cada diez minutos; el calendario de sorteos usa hora dominicana.
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: enloteria-production-sync
+  group: enloteria-qa-s024
   cancel-in-progress: false
 
 jobs:
   sync:
-    # Desactivado hasta que el propietario configure explícitamente la variable.
-    if: ${{ vars.ENLOTERIA_SYNC_ENABLED == 'true' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/fix/consolidacion-s024' && github.event_name == 'workflow_dispatch' }}
+    environment: qa-enloteria
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      ENLOTERIA_API_TOKEN: ${{ secrets.ENLOTERIA_API_TOKEN }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL_QA }}
+      ENLOTERIA_API_TOKEN: ${{ secrets.ENLOTERIA_API_TOKEN_QA }}
+      NEON_QA_ENDPOINT: ${{ vars.NEON_QA_ENDPOINT }}
       ENLOTERIA_API_URL: https://enloteria.com/api/v1
+      ENLOTERIA_READ_ENABLED: 'true'
       RESULTS_COUNTRY: DO
       RESULTS_START_YEAR: '2026'
     steps:
@@ -30,10 +30,83 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Verificar configuración
+      - name: Verificar aislamiento de configuración
         run: |
-          test -n "$DATABASE_URL" && test -n "$ENLOTERIA_API_TOKEN" || { echo 'Faltan secretos del sincronizador'; exit 1; }
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse, parse_qs
+          url = urlparse(os.environ.get('DATABASE_URL', ''))
+          endpoint = 'ep-damp-union-adfwvt4l'
+          host = endpoint + '-pooler.c-2.us-east-1.aws.neon.tech'
+          if not (os.environ.get('NEON_QA_ENDPOINT') == endpoint and
+                  url.scheme == 'postgresql' and url.hostname == host and
+                  url.username == 'enloteria_worker_qa_s024' and url.password and
+                  url.path == '/neondb' and url.port in (None, 5432) and
+                  parse_qs(url.query) == {'sslmode': ['require'], 'channel_binding': ['require']} and
+                  os.environ.get('ENLOTERIA_API_TOKEN')):
+              raise SystemExit('Configuración QA no válida; ninguna escritura permitida')
+          print('Endpoint QA y secretos específicos verificados')
+          PY
       - name: Instalar dependencias
         run: python -m pip install -r backend/requirements.txt
-      - name: Sincronizar
+      - name: Verificar identidad y línea base de QA
+        run: |
+          python - <<'PY'
+          import os, json, psycopg2
+          from contextlib import closing
+          with closing(psycopg2.connect(os.environ['DATABASE_URL'], connect_timeout=5)) as conn, conn, conn.cursor() as cur:
+              cur.execute("SELECT current_database(), current_user, has_table_privilege(current_user,'public.lottery_results','INSERT,UPDATE,DELETE,TRUNCATE')")
+              if cur.fetchone() != ('neondb', 'enloteria_worker_qa_s024', False):
+                  raise SystemExit('Identidad o permisos inesperados; abortado')
+              cur.execute("SELECT count(*), md5(coalesce(string_agg(to_jsonb(r)::text,chr(10) ORDER BY r.id),'')) FROM public.lottery_results r")
+              hist = cur.fetchone()
+              if hist != (144, '0333075d6da8cc14abf4277454fb1693'):
+                  raise SystemExit('Histórico QA diferente de la línea base; abortado')
+              cur.execute("SELECT (SELECT count(*) FROM public.enloteria_events), (SELECT count(*) FROM public.enloteria_results), (SELECT count(*) FROM public.public_draw_results)")
+              counts = cur.fetchone()
+              print(json.dumps({'historical': hist[0], 'historic_hash_verified': True, 'events': counts[0], 'results': counts[1], 'view': counts[2]}))
+          PY
+      - name: Recuperación de siete días y replay idempotente
+        run: |
+          PYTHONPATH=backend python - <<'PY'
+          import json
+          from datetime import datetime, timedelta
+          from zoneinfo import ZoneInfo
+          from scripts.backfill_enloteria import collect, save_batch
+          from services.enloteria_client import EnLoteriaClient
+          end = datetime.now(ZoneInfo('America/Santo_Domingo')).date()
+          start = end - timedelta(days=6)
+          counts, batch = collect(EnLoteriaClient(), start, end)
+          print(json.dumps({'mode':'dry-run','from':str(start),'to':str(end),'counts':dict(counts)}), flush=True)
+          first = save_batch(batch)
+          replay = save_batch(batch)
+          print(json.dumps({'mode':'apply','write_counts':dict(first),'replay':dict(replay)}), flush=True)
+          if sum(v for k,v in replay.items() if k != 'duplicate') != 0:
+              raise SystemExit('Replay no idempotente')
+          PY
+      - name: Ejecutar worker incremental QA
         run: python backend/scripts/sync_enloteria.py --apply --days 7
+      - name: Repetir worker incremental QA
+        run: python backend/scripts/sync_enloteria.py --apply --days 7
+      - name: Certificar preservación e integridad de QA
+        run: |
+          python - <<'PY'
+          import os, json, psycopg2
+          from contextlib import closing
+          with closing(psycopg2.connect(os.environ['DATABASE_URL'], connect_timeout=5)) as conn, conn, conn.cursor() as cur:
+              cur.execute("SELECT count(*), md5(coalesce(string_agg(to_jsonb(r)::text,chr(10) ORDER BY r.id),'')) FROM public.lottery_results r")
+              hist = cur.fetchone()
+              cur.execute("""SELECT (SELECT count(*) FROM public.enloteria_events),
+                (SELECT count(*) FROM public.enloteria_results),
+                (SELECT count(*) FROM public.public_draw_results),
+                (SELECT count(*) FROM (SELECT lottery_id,draw_date FROM public.enloteria_results GROUP BY lottery_id,draw_date HAVING count(*)>1) d),
+                (SELECT max(last_synced_at)::text FROM public.enloteria_sync_state WHERE provider='enloteria'),
+                (SELECT synchronization_cursor IS NOT NULL FROM public.enloteria_sync_state WHERE provider='enloteria'),
+                (SELECT count(*) FROM public.public_draw_results WHERE draw_date=(now() AT TIME ZONE 'America/Santo_Domingo')::date),
+                (SELECT count(*) FROM public.public_draw_results WHERE draw_date=(now() AT TIME ZONE 'America/Santo_Domingo')::date-1)""")
+              e,r,v,d,ts,c,today,yesterday = cur.fetchone()
+              unchanged = hist == (144, '0333075d6da8cc14abf4277454fb1693')
+              print(json.dumps({'historical_unchanged':unchanged,'events':e,'results':r,'view':v,'logical_duplicates':d,'last_sync':ts,'cursor_present':c,'today':today,'yesterday':yesterday}))
+              if not unchanged or d or not ts or not c:
+                  raise SystemExit('Fallo de integridad QA')
+          PY
