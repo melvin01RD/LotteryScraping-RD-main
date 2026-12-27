@@ -4,7 +4,9 @@
   "description": "Servidor de resultados de lotería",
   "main": "src/server.js",
   "type": "module",
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "start": "concurrently \"python ../backend/app.py\" \"node src/server.js\"",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --verbose",
@@ -14,16 +16,18 @@
   },
   "jest": {
     "testEnvironment": "node",
-    "testMatch": ["<rootDir>/tests/**/*.test.js"]
+    "testMatch": [
+      "<rootDir>/tests/**/*.test.js"
+    ]
   },
   "author": "Melvin De La Cruz",
   "license": "ISC",
   "dependencies": {
     "axios": "^1.8.4",
-    "cheerio": "^1.0.0",
     "cors": "^2.8.5",
     "dotenv": "^16.0.0",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "helmet": "^9.0.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",

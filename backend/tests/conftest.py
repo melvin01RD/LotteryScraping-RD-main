@@ -56,3 +56,11 @@ def client(mock_db):
     _app_module.app.config["TESTING"] = True
     with _app_module.app.test_client() as c:
         yield c
+
+
+def pytest_sessionfinish(session):
+    """En CI (LOTTERY_FAIL_ON_SKIP=1) un test saltado cuenta como fallo."""
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if os.getenv("LOTTERY_FAIL_ON_SKIP") == "1" and reporter.stats.get("skipped"):
+        reporter.write_line("LOTTERY_FAIL_ON_SKIP: hay tests saltados.", red=True)
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
