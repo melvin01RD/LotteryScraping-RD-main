@@ -8,9 +8,10 @@ Resultados de las loterías dominicanas: <https://tunumeroloteriard.vercel.app>
 ## Arquitectura
 
 ```
-API de EnLoteria ──► sync_enloteria.py (GitHub Actions, cada 10 min) ──► Neon PostgreSQL
-                                                                              ▲
-Navegador ──► Express (frontend/) ──► Flask (backend/) ───── solo lectura ────┘
+                 ┌─► scheduled_sync.py (Vercel Schedules, cada 15 min) ─┐
+API de EnLoteria ┤                                                      ├─► Neon PostgreSQL
+                 └─► sync_enloteria.py (GitHub Actions, cada hora) ─────┘         ▲
+Navegador ──► Express (frontend/) ──► Flask (backend/) ───── solo lectura ────────┘
 ```
 
 - **Las páginas nunca consultan al proveedor ni hacen scraping.** Flask solo lee la base; el
@@ -25,7 +26,8 @@ Navegador ──► Express (frontend/) ──► Flask (backend/) ────�
 | `backend/app.py`, `db.py` | API Flask y consultas |
 | `backend/result_scope.py` | Sorteos visibles y rango de fechas |
 | `backend/services/` | Cliente de EnLoteria, normalización e ingesta |
-| `backend/scripts/` | Sincronización y carga histórica |
+| `backend/scheduled_sync.py` | Sincronización programada en Vercel (función privada) |
+| `backend/scripts/` | Sincronización desde GitHub Actions y carga histórica |
 | `backend/schema.sql`, `migrations/` | Esquema base y tablas de EnLoteria |
 | `frontend/src/` | Express, consultas a Flask y contacto |
 | `frontend/public/` | Páginas, estilos y scripts |
@@ -64,6 +66,7 @@ En macOS, AirPlay suele ocupar el 5000: cambia `PORT` en `backend/.env` y `FLASK
 | `DATABASE_URL` | Flask, sincronizador | Conexión a PostgreSQL |
 | `ENLOTERIA_READ_ENABLED` | Flask | `true` lee la vista `public_draw_results`; si no, solo `lottery_results` |
 | `ENLOTERIA_API_TOKEN`, `ENLOTERIA_API_URL` | sincronizador | Acceso al proveedor |
+| `ENLOTERIA_SCHEDULE_ENABLED` | Vercel, solo Production | `true` enciende la sincronización programada; cualquier otro valor la deja apagada |
 | `ENLOTERIA_CONNECT_TIMEOUT`, `ENLOTERIA_READ_TIMEOUT` | sincronizador | Segundos de espera (opcionales) |
 | `RESULTS_START_YEAR`, `RESULTS_COUNTRY` | Flask, sincronizador | Primer año visible (`2026`) y país (`DO`) |
 | `ADMIN_SECRET` | Flask | Protege `POST /api/admin/archive` |
@@ -88,9 +91,34 @@ siguen disponibles y leen la misma base.
 
 ## Sincronización
 
-`.github/workflows/enloteria-sync.yml` corre cada 10 minutos, solo en `main` y solo si la variable del
-repositorio `ENLOTERIA_SYNC_ENABLED` vale `true`. Usa los secretos `DATABASE_URL` y `ENLOTERIA_API_TOKEN`.
-Para activarla por primera vez sigue la [guía de activación](docs/ACTIVACION_PRODUCCION.md).
+Las dos vías llaman a `synchronize()` de `services/sync.py`. Si coinciden, una guarda y la otra termina con
+`skipped_concurrent` sin escribir: no hay duplicados y el cursor no retrocede.
+
+| Vía | Cuándo corre | Interruptor |
+|---|---|---|
+| Vercel Schedules (`enloteria-sync` en `vercel.json`) | Cada 15 minutos, solo en Production | `ENLOTERIA_SCHEDULE_ENABLED=true` en Vercel |
+| GitHub Actions (`enloteria-sync.yml`), respaldo | Cada hora, en el minuto 23, solo en `main` | Variable del repositorio `ENLOTERIA_SYNC_ENABLED=true` |
+
+Para encender, comprobar o revertir la de Vercel sigue la [guía de activación](docs/ACTIVACION_PRODUCCION.md).
+
+En Hobby, Vercel inicia cada ejecución en cualquier momento de los 15 minutos siguientes, así que entre dos
+seguidas pueden pasar casi 30. Son unas 3.000 ejecuciones al mes, de las 5.000 que admite el equipo.
+Schedules está en beta y estos límites pueden cambiar.
+
+### Registros en Vercel
+
+Cada ejecución escribe una línea JSON con `"job": "enloteria-sync"`:
+
+| `status` | Respuesta | Significado |
+|---|---|---|
+| `ok` | 200 | Lote guardado; `report` trae los conteos |
+| `skipped` | 200 | No hizo nada: `reason` es `disabled` o `not_production` |
+| `rejected` | 500 | Datos válidos guardados, pero hay eventos rechazados **nuevos** |
+| `failed` | 500 | No se guardó nada; la siguiente ejecución parte del mismo punto |
+
+El 500 marca la ejecución como fallida en el historial. Vercel no la reintenta.
+
+### Desde la terminal
 
 ```powershell
 python backend/scripts/sync_enloteria.py --dry-run --days 7   # simula, no escribe
@@ -114,7 +142,7 @@ WHERE mapping_status = 'rejected'
 ORDER BY received_at DESC;
 ```
 
-El motivo aparece en el registro del workflow como `event_rejected event_id=… reason=…`. Si el proveedor
+El motivo aparece en el registro de Vercel o del workflow como `event_rejected event_id=… reason=…`. Si el proveedor
 lo reenvía corregido, o si cambias la validación en `services/lottery_normalizer.py`, se recupera solo en el
 siguiente ciclo. No lo edites a mano en la base.
 

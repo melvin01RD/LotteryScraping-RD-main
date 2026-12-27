@@ -11,6 +11,7 @@ Python 3.13. Dependencias en `requirements.txt` (producción) y `requirements-de
 | `services/lottery_normalizer.py` | `MAPPING` de IDs del proveedor y validación de eventos |
 | `services/sync.py` | Ingesta en una transacción: persistir, rechazar, reintentar y avanzar el cursor |
 | `services/qa_isolation.py` | Comprueba que QA y producción sean destinos distintos |
+| `scheduled_sync.py` | Servicio `sync` de `vercel.json`: sincronización programada, privada y solo en Production |
 | `scripts/sync_enloteria.py` | Sincronización; `--dry-run` por defecto, `--apply` escribe |
 | `scripts/backfill_enloteria.py` | Carga por rango de fechas |
 | `lottery.json` | Catálogo histórico de IDs; el código ya no lo lee |
@@ -26,5 +27,8 @@ Python 3.13. Dependencias en `requirements.txt` (producción) y `requirements-de
 - Todo evento pasa por `storable()` antes de validarse: JSONB no admite nulos, surrogates sueltos ni NaN.
 - Un evento rechazado se guarda con `mapping_status='rejected'` y se reintenta durante 30 días. Los sorteos
   de otros países o sin mapear se cuentan y no se guardan.
+- En `vercel.json`, `schedules.enloteria-sync.function` es `flask`: el nombre que `vercel build` da a la función
+  del servicio `sync`. Si no coincide, falla el despliegue completo.
+- `scheduled_sync.py` limita la descarga a 200 s porque Vercel corta la función a los 300 s.
 - `synchronize()` no mantiene transacciones abiertas durante la descarga. Si otro proceso avanzó el cursor,
   devuelve `skipped_concurrent` sin escribir.

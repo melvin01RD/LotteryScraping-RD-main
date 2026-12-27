@@ -7,7 +7,8 @@ Detalles por parte: [backend/CLAUDE.md](backend/CLAUDE.md) y [frontend/CLAUDE.md
 ## Lo esencial
 
 - Navegador → Express (3000) → Flask (5000) → Neon PostgreSQL. No hay scraping.
-- Solo `backend/scripts/sync_enloteria.py --apply` escribe resultados, desde GitHub Actions.
+- Escriben resultados `backend/scheduled_sync.py` (Vercel Schedules, cada 15 min) y, de respaldo,
+  `backend/scripts/sync_enloteria.py --apply` (GitHub Actions, cada hora). Ambos usan `synchronize()`.
 - Las fechas de negocio usan siempre `America/Santo_Domingo`.
 - Las rutas antiguas (`/loteria-*`, `/nacional`…) se conservan por compatibilidad.
 

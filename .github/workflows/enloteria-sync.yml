@@ -2,8 +2,9 @@ name: Sincronización EnLoteria
 
 on:
   schedule:
-    # UTC, cada diez minutos; el calendario de sorteos usa hora dominicana.
-    - cron: '*/10 * * * *'
+    # Respaldo de Vercel Schedules, una vez por hora. GitHub retrasa u omite ejecuciones,
+    # sobre todo en el minuto 0.
+    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions:
