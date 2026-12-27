@@ -2,9 +2,10 @@
   "name": "lottery-scraping-rd",
   "version": "1.0.0",
   "description": "Resultados en tiempo real de loterías dominicanas",
+  "license": "GPL-3.0-only",
   "engines": { "node": "24.x" },
   "scripts": {
-    "start": "concurrently --kill-others-on-fail --prefix \"[{name}]\" --names \"flask,express\" --prefix-colors \"bgBlue.bold,bgGreen.bold\" \"cd backend && ..\\.venv\\Scripts\\python.exe app.py\" \"cd frontend && node src/server.js\"",
+    "start": "concurrently --kill-others-on-fail --prefix \"[{name}]\" --names \"flask,express\" --prefix-colors \"bgBlue.bold,bgGreen.bold\" \"node scripts/start-flask.mjs\" \"cd frontend && node src/server.js\"",
     "stop": "node -e \"console.log('Detenga npm start con Ctrl+C en su terminal.')\""
   },
   "devDependencies": {

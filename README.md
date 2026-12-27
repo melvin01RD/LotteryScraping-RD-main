@@ -1,196 +1,161 @@
-# 🎰 LotteryScraping-RD
+# 🎰 TuNumeroLoteriaRD
 
-> Sprint 01 está **sin certificar**. La fuente respondió 403 y existen
-> vulnerabilidades de dependencias y pruebas de integración pendientes. Consulta
-> [el informe](docs/sprint-01/01_BASELINE_AUDIT.md) antes de usar o desplegar.
-> Express usa el puerto 3000 por defecto y Flask el 5000; ambos respetan `PORT`
-> en su entorno. Detén `npm start` con Ctrl+C en la terminal que lo inició.
+Resultados de las loterías dominicanas: <https://tunumeroloteriard.vercel.app>
 
-Aplicación web que extrae y muestra en tiempo real los resultados de las principales loterías dominicanas.
+![Python](https://img.shields.io/badge/Python-3.13-blue)
+![Node.js](https://img.shields.io/badge/Node.js-24.x-green)
 
-![Estado](https://img.shields.io/badge/estado-en%20desarrollo-yellow)
-![Python](https://img.shields.io/badge/Python-3.x-blue)
-![Node.js](https://img.shields.io/badge/Node.js-22.x-green)
-
----
-
-## 📋 Descripción
-
-**LotteryScraping-RD** combina un backend en Python (Flask) que hace scraping de [Loterías Dominicanas](https://loteriasdominicanas.com/) con un servidor intermedio en Node.js (Express) y un frontend moderno que muestra los resultados del día en tiempo real.
-
-Las loterías disponibles son: Lotería Nacional, Leidsa, Loteka, Lotería Real, La Suerte Dominicana, La Primera, Anguila y más.
-
----
-
-## 🏗️ Estructura del Proyecto
+## Arquitectura
 
 ```
-LotteryScraping-RD-main/
-├── backend/
-│   ├── app.py           # API Flask + scraping
-│   ├── lottery.json     # Catálogo de loterías
-│   └── requirements.txt
-├── frontend/
-│   ├── public/
-│   │   ├── index.html   # Interfaz principal
-│   │   ├── app.js       # Lógica del frontend
-│   │   └── styles.css
-│   ├── src/
-│   │   ├── server.js    # Servidor Express
-│   │   ├── routes.js    # Rutas de la API
-│   │   └── scrapper.js  # Scrapers con fallback
-│   ├── package.json
-│   └── .env.example
-├── .gitignore
-└── README.md
+API de EnLoteria ──► sync_enloteria.py (GitHub Actions, cada 10 min) ──► Neon PostgreSQL
+                                                                              ▲
+Navegador ──► Express (frontend/) ──► Flask (backend/) ───── solo lectura ────┘
 ```
 
----
+- **Las páginas nunca consultan al proveedor ni hacen scraping.** Flask solo lee la base; el
+  sincronizador es el único que escribe resultados.
+- **Express** sirve los archivos de `frontend/public`, reenvía la API a Flask, envía el formulario de
+  contacto con Resend y pone las cabeceras de seguridad. En Vercel también los estáticos pasan por Express.
+- **Mi Loto AI** funciona en el navegador con `frontend/public/data/loto-2026.json`. Para agregar sorteos
+  basta con editar `draws` y `cutoff`: la página valida estructura y rangos, y toma de ahí sus textos.
 
-## ⚙️ Flujo de Datos
+| Ruta | Contenido |
+|---|---|
+| `backend/app.py`, `db.py` | API Flask y consultas |
+| `backend/result_scope.py` | Sorteos visibles y rango de fechas |
+| `backend/services/` | Cliente de EnLoteria, normalización e ingesta |
+| `backend/scripts/` | Sincronización y carga histórica |
+| `backend/schema.sql`, `migrations/` | Esquema base y tablas de EnLoteria |
+| `frontend/src/` | Express, consultas a Flask y contacto |
+| `frontend/public/` | Páginas, estilos y scripts |
 
+## Instalación
+
+Requiere Python 3.13 y Node.js 24.
+
+```powershell
+# Windows
+python -m venv .venv
+.venv\Scripts\python -m pip install -r backend/requirements-dev.txt
+npm ci
+npm ci --prefix frontend
+Copy-Item backend/.env.example backend/.env
+Copy-Item frontend/.env.example frontend/.env
+npm start
 ```
-Frontend (app.js)
-    ↓  fetch http://localhost:3000/{loteria}
-Servidor Express (server.js)
-    ↓
-    1. Intenta Flask: GET http://127.0.0.1:5000/search?name={loteria}
-    ↓ OK → retorna datos
-    ↓ FALLA → fallback
-    2. Scraping directo al sitio de la lotería
-    ↓
-Respuesta: [{ id, name, date, number }]
-```
-
----
-
-## 🚀 Instalación y Uso
-
-### Requisitos
-
-- Python 3.x
-- Node.js 18+
-- npm
-
-### 1. Clonar el repositorio
 
 ```bash
-git clone https://github.com/melvin01RD/LotteryScraping-RD-main.git
-cd LotteryScraping-RD-main
+# macOS y Linux
+python3 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements-dev.txt
+npm ci && npm ci --prefix frontend
+cp backend/.env.example backend/.env && cp frontend/.env.example frontend/.env
+npm start
 ```
 
-### 2. Configurar el Backend (Flask)
+`npm start` levanta Flask (5000) y Express (3000). Abre <http://localhost:3000> y detén con Ctrl+C.
+En macOS, AirPlay suele ocupar el 5000: cambia `PORT` en `backend/.env` y `FLASK_URL` en `frontend/.env`.
 
-```bash
-cd backend
-pip install -r requirements.txt
-python app.py
+## Variables de entorno
+
+| Variable | Dónde | Uso |
+|---|---|---|
+| `DATABASE_URL` | Flask, sincronizador | Conexión a PostgreSQL |
+| `ENLOTERIA_READ_ENABLED` | Flask | `true` lee la vista `public_draw_results`; si no, solo `lottery_results` |
+| `ENLOTERIA_API_TOKEN`, `ENLOTERIA_API_URL` | sincronizador | Acceso al proveedor |
+| `ENLOTERIA_CONNECT_TIMEOUT`, `ENLOTERIA_READ_TIMEOUT` | sincronizador | Segundos de espera (opcionales) |
+| `RESULTS_START_YEAR`, `RESULTS_COUNTRY` | Flask, sincronizador | Primer año visible (`2026`) y país (`DO`) |
+| `ADMIN_SECRET` | Flask | Protege `POST /api/admin/archive` |
+| `FLASK_URL` | Express | URL del backend. En Vercel la define `vercel.json` |
+| `RESEND_API_KEY`, `CONTACT_FROM`, `CONTACT_TO` | Express | Formulario de contacto; sin ellas responde 503 |
+| `CORS_ORIGINS`, `PORT` | ambos | Opcionales |
+
+## API
+
+| Ruta | Respuesta |
+|---|---|
+| `GET /api/results/today` | Resultados de hoy en hora dominicana, `refresh_status` y `last_updated`. Sin resultados incluye `latest_date`. Se cachea 30 s en el CDN |
+| `GET /api/results/date/AAAA-MM-DD` | Resultados de una fecha; 404 si no hay |
+| `GET /api/results/config` | Rango de fechas permitido |
+| `GET /health`, `GET /ready` | Proceso activo y base disponible |
+| `POST /api/contact` | Formulario de contacto (solo Express) |
+| `POST /api/admin/archive` | Archivado, con `X-Admin-Secret` (solo Flask) |
+
+`refresh_status` es `fresh`, `stale` (más de 45 minutos sin sincronizar) o `unknown` (sin sincronizador).
+Las rutas antiguas por lotería (`/search`, `/loteria-*` en Flask; `/nacional`, `/leidsa`… en Express)
+siguen disponibles y leen la misma base.
+
+## Sincronización
+
+`.github/workflows/enloteria-sync.yml` corre cada 10 minutos, solo en `main` y solo si la variable del
+repositorio `ENLOTERIA_SYNC_ENABLED` vale `true`. Usa los secretos `DATABASE_URL` y `ENLOTERIA_API_TOKEN`.
+Para activarla por primera vez sigue la [guía de activación](docs/ACTIVACION_PRODUCCION.md).
+
+```powershell
+python backend/scripts/sync_enloteria.py --dry-run --days 7   # simula, no escribe
+python backend/scripts/sync_enloteria.py --apply --days 7     # ESCRIBE en DATABASE_URL
 ```
 
-El backend queda disponible en `http://127.0.0.1:5000`
+| Código de salida | Significado |
+|---|---|
+| 0 | Lote guardado |
+| 1 | Falló el ciclo; no se guardó nada y se repetirá desde el mismo punto |
+| 2 | Datos válidos guardados, pero hay eventos rechazados **nuevos** por revisar |
 
-### 3. Configurar el Frontend (Express)
+### Revisar eventos rechazados
 
-```bash
-cd frontend
-npm install
-cp .env.example .env   # En Windows: copy .env.example .env
-node src/server.js
+Un evento inválido no detiene el lote: se guarda aparte y se reintenta en cada ciclo durante 30 días.
+
+```sql
+SELECT event_id, event_type, event_created_at, received_at, payload
+FROM enloteria_events
+WHERE mapping_status = 'rejected'
+ORDER BY received_at DESC;
 ```
 
-El servidor Express queda disponible en `http://localhost:3000`
+El motivo aparece en el registro del workflow como `event_rejected event_id=… reason=…`. Si el proveedor
+lo reenvía corregido, o si cambias la validación en `services/lottery_normalizer.py`, se recupera solo en el
+siguiente ciclo. No lo edites a mano en la base.
 
-### 4. Ver la aplicación
+## Límite del formulario de contacto
 
-Abre `frontend/public/index.html` con Live Server o directamente en el navegador.
+La protección principal es una regla de Rate Limiting del firewall de Vercel (proyecto → Firewall →
+Configure → New Rule). Está disponible en todos los planes; Hobby permite una regla por proyecto.
 
----
+| Campo | Valor |
+|---|---|
+| If | `Request Path` *Starts with* `/api/contact` **y** `Method` *Equals* `POST` |
+| Then | Rate Limit, Fixed Window |
+| Time Window / Request Limit | 60 segundos / 5 |
+| Key | IP |
+| Acción | Too Many Requests (429); el formulario ya muestra ese mensaje |
 
-## 🔌 Endpoints de la API
+Guarda y pulsa **Review Changes → Publish**. Para revertir, desactiva la regla. Los contadores son por región.
+`src/contact.js` conserva como respaldo el mismo límite en memoria, que solo cuenta dentro de cada instancia.
 
-### Flask (puerto 5000)
+## Tests
 
-| Endpoint                                      | Descripción                |
-| --------------------------------------------- | -------------------------- |
-| `GET /`                                       | Todas las loterías del día |
-| `GET /search?name={nombre}`                   | Buscar por nombre          |
-| `GET /search?name={nombre}&date={dd-mm-yyyy}` | Buscar por nombre y fecha  |
-| `GET /loteria-gana-mas`                       | Resultados Gana Más        |
-| `GET /loteria-primera`                        | Resultados La Primera      |
-| `GET /loteria-loteka`                         | Resultados Loteka          |
-| `GET /loteria-la-suerte`                      | Resultados La Suerte       |
+```powershell
+# Desde backend/. Sin LOTTERY_TEST_DSN se saltan los de PostgreSQL
+docker run -d --name loteria-test -e POSTGRES_PASSWORD=test -p 127.0.0.1:5433:5432 postgres:16
+$env:LOTTERY_TEST_DSN = 'postgresql://postgres:test@127.0.0.1:5433/postgres'
+python -m playwright install chromium
+python -m pytest -q -rs
 
-### Express (puerto 3000)
-
-| Endpoint               | Descripción                     |
-| ---------------------- | ------------------------------- |
-| `GET /leidsa`          | Resultados Leidsa               |
-| `GET /loterianacional` | Resultados Lotería Nacional     |
-| `GET /loteka`          | Resultados Loteka               |
-| `GET /real`            | Resultados Lotería Real         |
-| `GET /primera`         | Resultados La Primera           |
-| `GET /gana-mas`        | Resultados Gana Más             |
-| `GET /la-suerte`       | Resultados La Suerte Dominicana |
-
----
-
-## 🗂️ Catálogo de Loterías (lottery.json)
-
-El archivo `lottery.json` define las loterías disponibles. El campo `name` debe coincidir exactamente con el nombre que aparece en [loteriasdominicanas.com](https://loteriasdominicanas.com/).
-
-```json
-[
-  { "id": 1, "name": "La Primera Día" },
-  { "id": 2, "name": "Anguila Mañana" },
-  { "id": 9, "name": "Gana Más" },
-  { "id": 13, "name": "Lotería Nacional" }
-]
+# Desde frontend/
+npm test
+npm run test:contact
+node --test tests/rollover.mjs
+npx playwright install chromium
+npx playwright test
 ```
 
----
+`tests/test_integration.py` necesita Flask corriendo contra una base **local** con `schema.sql`, las
+migraciones y `tests/integration_seed.sql`; indica su dirección en `LOTTERY_INTEGRATION_BASE_URL`.
+El CI (`.github/workflows/ci.yml`) ejecuta todo y falla si algún test de Python se salta.
+Nunca uses la base de producción para probar.
 
-## 🛠️ Variables de Entorno
+## Licencia
 
-Crea un archivo `.env` en la carpeta `frontend/` basado en `.env.example`:
-
-```env
-FLASK_URL=http://127.0.0.1:5000
-PORT=3000
-```
-
-> ⚠️ Usar `127.0.0.1` en lugar de `localhost` para evitar conflictos IPv6 en Node.js 18+.
-
----
-
-## 📦 Dependencias
-
-### Backend
-
-- `Flask` — servidor web
-- `Flask-CORS` — manejo de CORS
-- `BeautifulSoup4` — parsing HTML
-- `urllib` — peticiones HTTP
-
-### Frontend
-
-- `Express` — servidor Node.js
-- `Axios` — peticiones HTTP
-- `Cheerio` — scraping con fallback
-- `dotenv` — variables de entorno
-- `cors` — manejo de CORS
-
----
-
-## 🤝 Contribuir
-
-1. Haz fork del repositorio
-2. Crea una rama: `git checkout -b feature/nueva-loteria`
-3. Haz commit: `git commit -m "feat: agrega lotería X"`
-4. Push: `git push origin feature/nueva-loteria`
-5. Abre un Pull Request
-
----
-
-## 📄 Licencia
-
-MIT License — ver archivo [LICENSE](LICENSE) para más detalles.
+[GNU GPL v3](LICENSE) (`GPL-3.0-only`).
