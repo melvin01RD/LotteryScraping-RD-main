@@ -13,6 +13,24 @@
       "root": "backend/",
       "framework": "flask",
       "entrypoint": "app:app"
+    },
+    "sync": {
+      "root": "backend/",
+      "framework": "flask",
+      "entrypoint": "scheduled_sync:app",
+      "functions": {
+        "scheduled_sync.py": {
+          "maxDuration": 300,
+          "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+        }
+      }
+    }
+  },
+  "schedules": {
+    "enloteria-sync": {
+      "schedule": "*/15 * * * *",
+      "service": "sync",
+      "function": "flask"
     }
   },
   "rewrites": [
