@@ -32,7 +32,7 @@ def test_midnight(start,end):
         page.route('**/*',route)
         page.goto('https://local.test/')
         picker = page.locator('#fecha-picker')
-        api.expect(page.locator('[data-draw-id]')).to_have_count(11)
+        api.expect(page.locator('[data-draw-id]')).to_have_count(10)
         api.expect(picker).to_have_value(start)
         with page.expect_response('**/api/results/today', timeout=5000):
             page.clock.fast_forward(60000)

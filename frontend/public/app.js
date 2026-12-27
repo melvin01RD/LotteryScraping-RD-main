@@ -8,8 +8,8 @@ document.addEventListener('DOMContentLoaded', () => {
     [9,'Lotería Nacional','Gana Más','#3b82f6'],[10,'La Suerte Dominicana','La Suerte 18:00','#a855f7'],
     [12,'Loteka','Quiniela Loteka','#f97316','card-loteka'],
     [13,'Lotería Nacional','Lotería Nacional','#3b82f6','card-nacional'],
-    [15,'Leidsa','Quiniela Leidsa','#22c55e','card-leidsa'],[16,'La Primera','Primera Noche','#14b8a6'],
-    [19,'Leidsa','Loto - Super Loto Más','#d97706','card-loto-mas']
+    [15,'Leidsa','Quiniela Leidsa','#22c55e','card-leidsa'],[16,'La Primera','Primera Noche','#14b8a6']
+    // Loto (19) queda oculto hasta confirmar sus IDs con el proveedor.
   ];
   const grid = document.querySelector('main.main-content > .row'), picker = $('fecha-picker'), error = $('global-error');
   const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -69,7 +69,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }catch(e){if(ticket!==serial)return;if(displayedDate!==date){displayed=[];displayedDate=null;render([]);}if(e.status===404)notice('Sin información histórica para esta fecha.',null);else notice('Servicio temporalmente indisponible. Los resultados mostrados pueden estar desactualizados.');}
     finally{if(inFlight?.promise===promise)inFlight=null;}})(); inFlight={date,promise};return promise;
   }
-  function select(date){if(!date||date<minDate||date>maxDate()){notice('Fecha fuera del período disponible.');return;}selected=date;if(picker){picker.value=date;picker.min=minDate;picker.max=maxDate();}if($('hero-title'))$('hero-title').textContent=date===today()?'Resultados de Hoy':`Resultados del ${dateText(date)}`;document.title=`Lotería RD — Resultados del ${longDate(date)}`;load(date);}
+  function select(date){if(!date||date<minDate||date>maxDate()){notice('Fecha fuera del período disponible.');return;}selected=date;if(picker){picker.value=date;picker.min=minDate;picker.max=maxDate();}if($('hero-title'))$('hero-title').textContent=date===today()?'Resultados de Hoy':`Resultados del ${dateText(date)}`;document.title=`TuNumeroLoteriaRD — Resultados del ${longDate(date)}`;load(date);}
   if(picker){picker.min=minDate;picker.max=maxDate();picker.value=selected||'';picker.addEventListener('change',()=>select(picker.value));}
   $('btn-hoy')?.addEventListener('click',()=>select(defaultDate())); $('btn-ayer')?.addEventListener('click',()=>select(shift(defaultDate()||minDate,-1)));
   $('btn-anterior')?.addEventListener('click',()=>select(shift(selected,-1))); $('btn-siguiente')?.addEventListener('click',()=>select(shift(selected,1)));

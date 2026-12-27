@@ -3,20 +3,36 @@ import { contactRouter } from './contact.js';
 import express from 'express';
 import axios from 'axios';
 import cors from 'cors';
+import helmet from 'helmet';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import { getLeidsa, getNacional, getLoteka, getLaSuerte } from './scrapper.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = fileURLToPath(new URL('../public', import.meta.url));
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const FLASK_URL = (process.env.FLASK_URL || (process.env.VERCEL ? '' : 'http://127.0.0.1:5000')).replace(/\/+$/, '');
 if (!FLASK_URL) throw new Error('FLASK_URL no está configurada');
 
+// Solo las rutas exactas en uso: estos CDN alojan paquetes de cualquiera.
+const BOOTSTRAP = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/';
+const FONT_AWESOME = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/';
+app.use(helmet({
+    contentSecurityPolicy: {
+        directives: {
+            scriptSrc: ["'self'", BOOTSTRAP],
+            // Las páginas usan atributos style y un bloque <style>.
+            styleSrc: ["'self'", "'unsafe-inline'", BOOTSTRAP, FONT_AWESOME, 'https://fonts.googleapis.com'],
+            fontSrc: ["'self'", FONT_AWESOME, 'https://fonts.gstatic.com'],
+            upgradeInsecureRequests: null, // Rompe el desarrollo local en http.
+        },
+    },
+    strictTransportSecurity: false, // Vercel ya envía HSTS.
+}));
 app.use(cors({ origin: (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(',') }));
 app.use('/api/contact', contactRouter());
-app.use(express.static(path.join(__dirname, '../public')));
+app.use(express.static(PUBLIC_DIR));
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 app.get('/ready', async (req, res) => {
@@ -30,124 +46,70 @@ app.get('/ready', async (req, res) => {
 
 // Frontend entry point
 app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, '../public/index.html'));
+    res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
 });
 
-// ── Rutas con fallback via scrapper.js ─────────────────────────
+// Todas las consultas a Flask tienen límite de tiempo.
+const fromFlask = (route, timeout = 10000) => axios.get(FLASK_URL + route, { timeout });
+const search = name => async () => (await fromFlask(`/search?name=${encodeURIComponent(name)}`)).data;
 
-app.get('/nacional', async (req, res) => {
-    try {
-        res.json(await getNacional());
-    } catch (error) {
-        res.status(500).json({ error: 'Error al obtener los datos de Nacional' });
-    }
-});
+// ── Rutas antiguas por lotería: [consulta, nombre para el error] ─
 
-app.get('/leidsa', async (req, res) => {
-    try {
-        res.json(await getLeidsa());
-    } catch (error) {
-        res.status(500).json({ error: 'Error al obtener los datos de Leidsa' });
-    }
-});
+const legacyRoutes = {
+    '/nacional': [getNacional, 'Nacional'],
+    '/leidsa': [getLeidsa, 'Leidsa'],
+    '/loteria-loteka': [getLoteka, 'Loteka'],
+    '/loteria-la-suerte': [getLaSuerte, 'La Suerte'],
+    '/real': [search('real'), 'Real'],
+    '/primera': [search('primera'), 'La Primera'],
+    '/primera-noche': [search('primera noche'), 'La Primera Noche'],
+    '/gana-mas': [search('gana más'), 'Gana Más'],
+    '/loto-leidsa': [async () => (await fromFlask('/loteria-loto-leidsa')).data, 'Loto Leidsa'],
+    '/loto-mas': [async () => (await fromFlask('/loteria-loto-mas')).data, 'Loto Más'],
+};
 
-app.get('/loteria-loteka', async (req, res) => {
-    try {
-        res.json(await getLoteka());
-    } catch (error) {
-        res.status(500).json({ error: 'Error al obtener los datos de Loteka' });
-    }
-});
+for (const [route, [query, name]] of Object.entries(legacyRoutes)) {
+    app.get(route, async (req, res) => {
+        try {
+            res.json(await query());
+        } catch {
+            res.status(500).json({ error: `Error al obtener los datos de ${name}` });
+        }
+    });
+}
 
-app.get('/loteria-la-suerte', async (req, res) => {
-    try {
-        res.json(await getLaSuerte());
-    } catch (error) {
-        res.status(500).json({ error: 'Error al obtener los datos de La Suerte' });
-    }
-});
-
-// ── Rutas Flask directas (sin fallback de scraping propio) ─────
-
-app.get('/real', async (req, res) => {
-    try {
-        const response = await axios.get(`${FLASK_URL}/search?name=real`);
-        res.json(response.data);
-    } catch (error) {
-        res.status(500).json({ error: 'Error al obtener los datos de Real' });
-    }
-});
-
-app.get('/primera', async (req, res) => {
-    try {
-        const response = await axios.get(`${FLASK_URL}/search?name=primera`);
-        res.json(response.data);
-    } catch (error) {
-        res.status(500).json({ error: 'Error al obtener los datos de La Primera' });
-    }
-});
-
-app.get('/primera-noche', async (req, res) => {
-    try {
-        const response = await axios.get(`${FLASK_URL}/search?name=primera noche`);
-        res.json(response.data);
-    } catch (error) {
-        res.status(500).json({ error: 'Error al obtener los datos de La Primera Noche' });
-    }
-});
-
-app.get('/gana-mas', async (req, res) => {
-    try {
-        const response = await axios.get(`${FLASK_URL}/search?name=gana más`);
-        res.json(response.data);
-    } catch (error) {
-        res.status(500).json({ error: 'Error al obtener los datos de Gana Más' });
-    }
-});
-
-app.get('/loto-leidsa', async (req, res) => {
-    try {
-        const response = await axios.get(`${FLASK_URL}/loteria-loto-leidsa`);
-        res.json(response.data);
-    } catch (error) {
-        res.status(500).json({ error: 'Error al obtener los datos de Loto Leidsa' });
-    }
-});
-
-app.get('/loto-mas', async (req, res) => {
-    try {
-        const response = await axios.get(`${FLASK_URL}/loteria-loto-mas`);
-        res.json(response.data);
-    } catch (error) {
-        res.status(500).json({ error: 'Error al obtener los datos de Loto Más' });
-    }
-});
-
-// ── Nueva API unificada con Neon PostgreSQL ─────────────────────
+// ── API unificada con Neon PostgreSQL ───────────────────────────
 
 app.get('/api/results/config', async (req, res) => {
     try {
-        const response = await axios.get(`${FLASK_URL}/api/results/config`, { timeout: 5000 });
-        res.json(response.data);
+        res.json((await fromFlask('/api/results/config', 5000)).data);
     } catch {
         res.status(503).json({ error: 'backend_unavailable' });
     }
 });
 
+function sendResultsError(res, error, notFoundMessage) {
+    const status = error.response?.status;
+    if (status === 400 || status === 503) {
+        res.status(status).json(error.response.data || { error: 'upstream_error' });
+    } else if (['ECONNREFUSED', 'ETIMEDOUT', 'ECONNABORTED'].includes(error.code)) {
+        res.status(503).json({ error: 'bd_connection', message: 'No se pudo conectar al servidor de datos' });
+    } else if (status === 404) {
+        res.status(404).json({ error: 'no_results', message: notFoundMessage });
+    } else {
+        res.status(500).json({ error: 'scraping_error', message: 'Error al obtener los resultados en tiempo real' });
+    }
+}
+
 app.get('/api/results/today', async (req, res) => {
     try {
-        const response = await axios.get(`${FLASK_URL}/api/results/today`, { timeout: 10000 });
+        const response = await fromFlask('/api/results/today');
+        // Flask decide la caché; solo la envía en respuestas correctas.
+        const cache = response.headers?.['cache-control'];
+        if (cache) res.set('Cache-Control', cache);
         res.json(response.data);
     } catch (error) {
-        if (error.response?.status === 400 || error.response?.status === 503) {
-            res.status(error.response.status).json(error.response.data || { error: 'upstream_error' });
-        } else if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT' || error.code === 'ECONNABORTED') {
-            res.status(503).json({ error: 'bd_connection', message: 'No se pudo conectar al servidor de datos' });
-        } else if (error.response?.status === 404) {
-            res.status(404).json({ error: 'no_results', message: 'No hay resultados disponibles para hoy' });
-        } else {
-            res.status(500).json({ error: 'scraping_error', message: 'Error al obtener los resultados en tiempo real' });
-        }
+        sendResultsError(res, error, 'No hay resultados disponibles para hoy');
     }
 });
 
@@ -157,20 +119,16 @@ app.get('/api/results/date/:date', async (req, res) => {
         return res.status(400).json({ error: 'invalid_date', message: 'Formato de fecha inválido. Use YYYY-MM-DD' });
     }
     try {
-        const response = await axios.get(`${FLASK_URL}/api/results/date/${date}`, { timeout: 10000 });
-        res.json(response.data);
+        res.json((await fromFlask(`/api/results/date/${date}`)).data);
     } catch (error) {
-        if (error.response?.status === 400 || error.response?.status === 503) {
-            res.status(error.response.status).json(error.response.data || { error: 'upstream_error' });
-        } else if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT' || error.code === 'ECONNABORTED') {
-            res.status(503).json({ error: 'bd_connection', message: 'No se pudo conectar al servidor de datos' });
-        } else if (error.response?.status === 404) {
-            res.status(404).json({ error: 'no_results', message: 'No hay resultados disponibles para esta fecha' });
-        } else {
-            res.status(500).json({ error: 'scraping_error', message: 'Error al obtener los resultados en tiempo real' });
-        }
+        sendResultsError(res, error, 'No hay resultados disponibles para esta fecha');
     }
 });
+
+// ── Todo lo demás no existe ─────────────────────────────────────
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));
+app.use((req, res) => res.status(404).sendFile(path.join(PUBLIC_DIR, 'pageNotFound.html')));
 
 export { app };
 export default app;

@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 const sample = {date:'2026-03-14',source:'database',results:[
   {lottery_id:'13',draw_name:'Lotería Nacional',draw_date:'2026-03-14',numbers:[76,79,95]},
   {lottery_id:'9',draw_name:'Gana Más',draw_date:'2026-03-14',numbers:[0,1,9]},
-  {lottery_id:'15',draw_name:'Quiniela Leidsa',draw_date:'2026-03-14',numbers:[14,30,19]},
+  {lottery_id:'15',draw_name:'Quiniela Leidsa',draw_date:'2026-03-14',numbers:[14,30,19],extra:'07'},
   {lottery_id:'19',draw_name:'Loto - Super Loto Más',draw_date:'2026-03-14',numbers:[1,2,3,4,5,6],extra:'07'},
   {lottery_id:'3',draw_name:'La Suerte 12:30',draw_date:'2026-03-14',numbers:[10,11,12],status:'pending'},
   {lottery_id:'10',draw_name:'La Suerte 18:00',draw_date:'2026-03-14',numbers:[21,22,23],status:'stale'}
@@ -15,13 +15,16 @@ test.beforeEach(async ({page}) => {
 
 test('tarjetas individuales, ceros y extras', async ({page}) => {
   await page.goto('/');
-  await expect(page.locator('[data-draw-id]')).toHaveCount(11);
+  await expect(page.locator('[data-draw-id]')).toHaveCount(10);
   await expect(page.locator('[data-draw-id="2"]')).toHaveCount(0);
   await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
   await expect(page.locator('[data-draw-id="9"]')).toContainText('00');
   await expect(page.locator('[data-draw-id="3"]')).toContainText('Pendiente');
   await expect(page.locator('[data-draw-id="10"]')).toContainText('Desactualizado');
-  await expect(page.locator('[data-draw-id="19"] .loto-ball-extra')).toHaveText('07');
+  await expect(page.locator('[data-draw-id="15"] .loto-ball-extra')).toHaveText('07');
+  // Loto sigue llegando en los datos, pero su tarjeta y su enlace están ocultos.
+  await expect(page.locator('[data-draw-id="19"]')).toHaveCount(0);
+  await expect(page.locator('[data-target="card-loto-mas"]')).toHaveCount(0);
 });
 
 test('fecha histórica, hoy, ayer y búsqueda de 00', async ({page}) => {
@@ -100,7 +103,7 @@ test('estadísticas excluyen internacionales y resultados de 2025', async ({page
 for (const [width,height] of [[360,800],[390,844],[412,915],[768,1024],[1366,768],[1920,1080]]) {
   test(`adaptación ${width}x${height}`, async ({page}) => {
     await page.setViewportSize({width,height}); await page.goto('/');
-    await expect(page.locator('[data-draw-id]')).toHaveCount(11);
+    await expect(page.locator('[data-draw-id]')).toHaveCount(10);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
     if (width===390 || width===1366) await page.screenshot({path:`artifacts/sprint03-${width}.png`,fullPage:true});
   });
@@ -129,7 +132,7 @@ test('un resultado nuevo aparece en el ciclo automático sin perder los anterior
   await page.clock.fastForward(60000);
   await expect(page.locator('[data-draw-id="1"]')).toContainText('04');
   await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
-  await expect(page.locator('[data-draw-id]')).toHaveCount(11);
+  await expect(page.locator('[data-draw-id]')).toHaveCount(10);
 });
 
 test('sin resultados hoy ofrece los últimos disponibles', async ({page}) => {

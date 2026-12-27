@@ -26,21 +26,32 @@ export function saveFavorites(storage, items) { try { storage.setItem(KEY, JSON.
 export function simulate(combination, draws) {
   if (!validCombination(combination)) throw new Error('Selecciona seis números válidos.');
   const counts = Array(7).fill(0); let best = null, mas = 0, superMas = 0, masCompared = 0, superCompared = 0;
-  for (const draw of draws) { if (!validCombination({...draw, mas:null, superMas:null}) || !/^2026-\d\d-\d\d$/.test(draw.date || '')) continue;
+  for (const draw of draws) { if (!validCombination({...draw, mas:null, superMas:null}) || !isDate(draw.date)) continue;
     const hits = draw.numbers.filter(n => combination.numbers.includes(n)).length; counts[hits]++; if (!best || hits > best.hits) best = { hits, date: draw.date };
     if (combination.mas && draw.mas) { masCompared++; if (combination.mas === draw.mas) mas++; }
     if (combination.superMas && draw.superMas) { superCompared++; if (combination.superMas === draw.superMas) superMas++; }
   }
   return { counts, total: counts.reduce((a,b)=>a+b,0), best, mas, superMas, masCompared, superCompared };
 }
+export function isDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0,10) === value;
+}
 export function validateDraws(draws) {
   if (!Array.isArray(draws)) throw new Error('El historial no es válido.');
   const dates = new Set();
   for (const d of draws) {
-    if (!/^2026-\d{2}-\d{2}$/.test(d.date || '') || Number.isNaN(Date.parse(d.date)) || dates.has(d.date) || !validCombination({numbers:d.numbers,mas:d.mas,superMas:d.super_mas}) || !d.mas || !d.super_mas) throw new Error('El historial contiene registros inválidos.');
+    if (!isDate(d?.date) || dates.has(d.date) || !validCombination({numbers:d.numbers,mas:d.mas,superMas:d.super_mas}) || !d.mas || !d.super_mas) throw new Error('El historial contiene registros inválidos.');
     dates.add(d.date);
   }
   return [...draws].sort((a,b)=>a.date.localeCompare(b.date));
+}
+export function validateHistory(data) {
+  const draws = validateDraws(data?.draws);
+  if (!draws.length || !isDate(data.cutoff) || data.cutoff < draws.at(-1).date) throw new Error('El historial está vacío o su fecha de corte no es válida.');
+  const first = draws[0].date.slice(0,4), last = data.cutoff.slice(0,4);
+  return { draws, cutoff: data.cutoff, years: first === last ? first : `${first}–${last}` };
 }
 export function frequency(draws, game='loto') {
   const max = game==='mas'?12:game==='super'?15:40, counts=Array(max).fill(0);
