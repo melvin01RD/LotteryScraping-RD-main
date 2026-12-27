@@ -26,3 +26,10 @@ for (const url of pages) {
     expect(problems).toEqual([]);
   });
 }
+
+test('el título de Anúnciate se lee sobre el fondo oscuro en modo claro', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('color-mode', 'light'));
+  await page.goto('/advertise.html');
+  await expect(page.locator('body')).toHaveClass(/light-mode/);
+  await expect(page.locator('.adv-hero .hero-title')).toHaveCSS('color', 'rgb(255, 255, 255)');
+});
