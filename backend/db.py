@@ -5,7 +5,8 @@ Usar con Neon PostgreSQL
 
 import os
 import json
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 import psycopg2
 import psycopg2.extras
 from datetime import datetime, timedelta
@@ -21,6 +22,36 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 def get_connection():
     """Retorna una conexión a Neon PostgreSQL."""
     return psycopg2.connect(DATABASE_URL, connect_timeout=5, cursor_factory=psycopg2.extras.RealDictCursor)
+
+
+_shared = ContextVar('shared_connection', default=None)
+
+
+@contextmanager
+def shared_connection():
+    """Las lecturas dentro del bloque usan una sola conexión, abierta con la primera."""
+    holder = []
+    token = _shared.set(holder)
+    try:
+        yield
+    finally:
+        _shared.reset(token)
+        for connection in holder:
+            connection.close()
+
+
+@contextmanager
+def reading():
+    """Una transacción de lectura, en la conexión compartida si existe."""
+    holder = _shared.get()
+    if holder is None:
+        with closing(get_connection()) as connection, connection as conn:
+            yield conn
+        return
+    if not holder:
+        holder.append(get_connection())
+    with holder[0] as conn:
+        yield conn
 
 
 def limit_statement_time(cursor):
@@ -39,9 +70,9 @@ def public_table():
 def sync_info():
     if public_table() == 'lottery_results':
         return 'unknown', None
-    with closing(get_connection()) as connection, connection as conn, conn.cursor() as cur:
+    with reading() as conn, conn.cursor() as cur:
         limit_statement_time(cur)
-        cur.execute("""SELECT last_synced_at, now()-last_synced_at > interval '15 minutes' AS stale
+        cur.execute("""SELECT last_synced_at, now()-last_synced_at > interval '45 minutes' AS stale
                        FROM enloteria_sync_state WHERE provider='enloteria'""")
         row = cur.fetchone()
         if not row or not row['last_synced_at']:
@@ -56,7 +87,7 @@ def get_results_by_date(date_str: str):
     """
     if not allowed_date(date.fromisoformat(date_str)):
         return []
-    with closing(get_connection()) as connection, connection as conn:
+    with reading() as conn:
         with conn.cursor() as cur:
             limit_statement_time(cur)
             cur.execute(f"""
@@ -72,7 +103,7 @@ def get_results_by_date(date_str: str):
 
 def get_latest_date():
     """Fecha más reciente con resultados públicos, o None si no hay ninguna."""
-    with closing(get_connection()) as connection, connection as conn, conn.cursor() as cur:
+    with reading() as conn, conn.cursor() as cur:
         limit_statement_time(cur)
         cur.execute(f"""
             SELECT max(draw_date) AS latest FROM {public_table()}

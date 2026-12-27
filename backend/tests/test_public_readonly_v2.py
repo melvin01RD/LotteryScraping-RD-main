@@ -1,4 +1,4 @@
-"""Las consultas públicas no deben activar scraping ni persistencia."""
+"""Las consultas públicas no deben salir a internet ni escribir (lo comprueba conftest)."""
 from unittest.mock import patch
 
 import pytest
@@ -13,16 +13,12 @@ import app
     '/search?name=Primera',
     '/loteria-nacional',
 ])
-def test_public_read_does_not_scrape_or_write(client, path):
-    with patch('app.sync_info', return_value=('unknown', None)), \
-         patch('app.scrape_for_date') as scrape, \
-         patch('app.scraping') as legacy_scrape, \
-         patch('app.scrapingByName') as legacy_search, \
-         patch('app.save_results') as save:
+def test_public_read_does_not_scrape_or_write(client, mock_db, path):
+    with patch('app.sync_info', return_value=('unknown', None)):
         response = client.get(path)
     assert response.status_code == 200
-    for operation in (scrape, legacy_scrape, legacy_search, save):
-        operation.assert_not_called()
+    mock_db['http'].assert_not_called()
+    mock_db['save'].assert_not_called()
 
 
 def test_empty_today_reports_latest_date_and_tolerates_its_failure():
