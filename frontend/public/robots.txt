@@ -1,7 +1,7 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://www.loteriasdominicanas.app/sitemap.xml
+Sitemap: https://tunumeroloteriard.vercel.app/sitemap.xml
 
 # Bloquear rutas internas que no deben indexarse
 Disallow: /src/

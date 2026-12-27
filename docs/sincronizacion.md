@@ -25,7 +25,7 @@ Como alternativa, programar únicamente --apply cada cinco minutos en un cron ad
 
 ## Verificación
 
-Comprobar dos ciclos y una reanudación. Validar los cambios de día, el historial y la presentación de resultados retirados. El trabajador reconsulta 15 minutos antes de la última marca. Una página fallida o un error de escritura impiden avanzar la marca. Si pasan 15 minutos sin éxito el estado cambia a stale. Supervisar los errores y la edad de last_updated. Un evento inválido de un sorteo mapeado bloquea el lote hasta resolverlo. Tras una interrupción prolongada revisar la retención del proveedor y el límite de 100 páginas.
+Comprobar dos ciclos y una reanudación. Validar los cambios de día, el historial y la presentación de resultados retirados. El trabajador reconsulta 15 minutos antes de la última marca. Una página fallida o un error de escritura impiden avanzar la marca. Si pasan 45 minutos sin éxito el estado cambia a stale. Supervisar los errores y la edad de last_updated. Un evento inválido no bloquea el lote: queda en enloteria_events con mapping_status='rejected', se reintenta en cada ciclo y el proceso termina con código 2 cuando hay rechazos nuevos (ver README). Tras una interrupción prolongada revisar la retención del proveedor y el límite de 100 páginas.
 
 ~~~powershell
 node --test frontend/tests/rollover.mjs

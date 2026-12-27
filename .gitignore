@@ -37,7 +37,6 @@ artifacts/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-package-lock.json
 yarn.lock
 .npm
 
@@ -74,5 +73,5 @@ scraped_data/
 tmp/
 temp/
 
-# Informes locales de auditoría
-docs/auditoria-ramas/
+# Informes internos de auditoría de ramas
+/docs/auditoria-ramas/

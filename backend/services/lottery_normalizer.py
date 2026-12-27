@@ -1,5 +1,5 @@
 """Mapeo explícito y conservador; los sorteos no identificados no se persisten."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from result_scope import ACTIVE_DRAWS, RESULTS_COUNTRY, allowed_date
 
@@ -45,7 +45,8 @@ def normalize(event):
     try:
         timestamp = datetime.fromisoformat(event['created_at'].replace('Z', '+00:00'))
         actual = date.fromisoformat(draw['date'])
-        if timestamp.tzinfo is None or not allowed_date(actual):
+        # PostgreSQL rechaza desfases de zona mayores de 15:59.
+        if timestamp.tzinfo is None or abs(timestamp.utcoffset()) > timedelta(hours=15) or not allowed_date(actual):
             raise ValueError()
         if lot['id'] in ANGUILLA_HOURS:
             close = datetime.fromisoformat(draw['closes_at'].replace('Z', '+00:00'))

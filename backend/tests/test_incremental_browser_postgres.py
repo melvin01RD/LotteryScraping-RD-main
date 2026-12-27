@@ -51,7 +51,7 @@ def test_automatic_refresh_renders_new_docker_result_without_losing_previous(pop
                 page.clock.fast_forward(60000)
             api.expect(page.locator('[data-draw-id="1"]')).to_contain_text('04')
             api.expect(page.locator('[data-draw-id="9"]')).to_contain_text('00')
-            api.expect(page.locator('[data-draw-id]')).to_have_count(11)
+            api.expect(page.locator('[data-draw-id]')).to_have_count(10)
             browser.close()
     finally:
         server.shutdown()

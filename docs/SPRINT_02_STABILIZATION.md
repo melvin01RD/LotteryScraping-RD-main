@@ -1,5 +1,13 @@
 # Sprint 02: estabilización y límites de certificación
 
+## Sprint 02.4 — preparación y límites de producción
+
+El sitio público respondió health y ready HTTP 200, pero `today` devolvió cero resultados, `last_updated=null` y `refresh_status=unknown`. Se observaron cuatro ejecuciones programadas omitidas del workflow; su condición exige la variable de activación y la rama main, sin evidencia para determinar por sí sola cuál condición falló. La base de producción configurada localmente contiene 144 registros históricos y carece de las tablas de EnLoteria, estado de sincronización y vista consolidada. La identidad efectiva de la base y las variables de Vercel no fueron accesibles, por lo que no puede atribuirse definitivamente el comportamiento público a esa base o a una variable concreta. La base QA, distinta por endpoint y rama, sí tiene esas estructuras y el flujo real validado en QA_CERTIFICATION.md.
+
+Plan sujeto a autorización posterior: identificar independientemente proyecto, rama y endpoint usados por Vercel; comprobar respaldo y huella histórica, esquema, migraciones y variables sensibles en el proveedor; revisar los mapeos y ensayar el procedimiento completo en un ambiente aislado. Solo tras aprobación explícita evaluar migración y carga, verificar la vista y las API, activar el worker controladamente, observar cursor, duplicados y actualización en navegador, y mantener vigilancia. Rollback: detener el worker y restaurar la configuración y versión anterior de lectura/despliegue; preservar datos e histórico y verificar salud y resultados. No realizar operaciones destructivas ni reversiones de datos sin un plan y autorización específicos. No se ejecutó ninguno de estos pasos productivos.
+
+CI propuesto para pull requests: instalar Node y Python compatibles con locks reproducibles, ejecutar auditorías, Pytest con PostgreSQL efímero aislado, Jest, Node Test Runner y Playwright en Chromium, Firefox y WebKit, además de cobertura, sin credenciales productivas ni activación del workflow de sincronización. Pendientes: política reproducible multiplataforma para dependencias Python, alertas npm moderadas y confirmación de rotación de credenciales previamente expuestas. La regresión en los tres navegadores se validó localmente; el pipeline propuesto todavía no existe.
+
 Fecha de referencia: 2026-12-18, America/Santo_Domingo. Rama: `fix/stabilization-daily-results-v2`, basada en `origin/main` 06aa696. No se desplegó ni escribió en Neon.
 
 ## Hallazgos

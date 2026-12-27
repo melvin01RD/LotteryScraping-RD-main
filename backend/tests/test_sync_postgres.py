@@ -138,11 +138,12 @@ def test_year_rollover_with_flask(populated, monkeypatch):
     provider.pages.return_value = [{'events':[event(1)]}]
     assert client.get('/api/results/today').json['date']=='2026-12-31'
     assert client.get('/api/results/date/2027-01-01').status_code==400
-    with pytest.raises(ValueError):
-        synchronize(provider)
-    assert db.sync_info()==('unknown', None)
+    # Con fecha de mañana queda en cuarentena y se recupera al llegar el día.
+    assert synchronize(provider)['rejected'] == 1
+    assert not db.get_results_by_date('2027-01-01')
+    provider.pages.return_value = [{'events':[]}]
     day[0] = date(2027,1,1)
-    synchronize(provider)
+    assert synchronize(provider)['recovered'] == 1
     current = client.get('/api/results/today').json
     assert current['date']=='2027-01-01' and current['refresh_status']=='fresh'
     assert current['results'][0]['numbers']==[0,1,9]
@@ -270,3 +271,36 @@ def test_provider_failure_keeps_committed_cursor_and_results(populated, failure)
         cur.execute("SELECT synchronization_cursor,last_synced_at FROM enloteria_sync_state WHERE provider='enloteria'")
         assert cur.fetchone() == saved
     assert db.get_results_by_date('2027-01-01')[0]['numbers'] == [0, 1, 9]
+
+
+def test_bad_event_is_quarantined_without_blocking_the_batch(populated):
+    broken = event(2)
+    broken['data']['drawing']['numbers'] = ['1', '2']
+    odd = {'id': '7', 'type': 'drawing.published', 'data': 'texto\x00 inesperado'}
+    provider = Mock()
+    provider.pages.return_value = [{'events': [broken, odd, event(1)], 'next_cursor': 'c1'}]
+    report = synchronize(provider)
+    assert report['rejected'] == 2 and report['drawing.published'] == 1
+    assert db.get_results_by_date('2027-01-01')[0]['numbers'] == [0, 1, 9]
+    # El marcador avanza y la alerta no se repite por el mismo evento.
+    provider.pages.return_value = [{'events': [broken], 'next_cursor': 'c2'}]
+    assert 'rejected' not in synchronize(provider)
+    assert provider.pages.call_args.kwargs == {'cursor': 'c1'}
+    # El proveedor reenvía corregido el mismo identificador.
+    provider.pages.return_value = [{'events': [event(2, 'updated', '55')], 'next_cursor': 'c3'}]
+    assert synchronize(provider)['drawing.updated'] == 1
+    assert db.get_results_by_date('2027-01-01')[0]['numbers'] == [55, 1, 9]
+
+
+def test_event_without_id_is_quarantined_once(populated):
+    nameless = event(1)
+    del nameless['id']
+    provider = Mock()
+    provider.pages.return_value = [{'events': [nameless]}]
+    assert synchronize(provider)['rejected'] == 1
+    assert 'rejected' not in synchronize(provider)
+
+
+def test_latest_date(populated, monkeypatch):
+    monkeypatch.setattr('db.bounds', lambda: (date(2026,1,1), date(2026,12,31)))
+    assert db.get_latest_date() == '2026-12-31'

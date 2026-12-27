@@ -8,8 +8,8 @@ document.addEventListener('DOMContentLoaded', () => {
     [9,'Lotería Nacional','Gana Más','#3b82f6'],[10,'La Suerte Dominicana','La Suerte 18:00','#a855f7'],
     [12,'Loteka','Quiniela Loteka','#f97316','card-loteka'],
     [13,'Lotería Nacional','Lotería Nacional','#3b82f6','card-nacional'],
-    [15,'Leidsa','Quiniela Leidsa','#22c55e','card-leidsa'],[16,'La Primera','Primera Noche','#14b8a6'],
-    [19,'Leidsa','Loto - Super Loto Más','#d97706','card-loto-mas']
+    [15,'Leidsa','Quiniela Leidsa','#22c55e','card-leidsa'],[16,'La Primera','Primera Noche','#14b8a6']
+    // Loto (19) queda oculto hasta confirmar sus IDs con el proveedor.
   ];
   const grid = document.querySelector('main.main-content > .row'), picker = $('fecha-picker'), error = $('global-error');
   const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -26,6 +26,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const d = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : (Number.isNaN(Date.parse(value)) ? '' : new Date(value).toISOString().slice(0,10));
     return d >= minDate && d <= maxDate();
   };
+  const longDate = date => new Intl.DateTimeFormat('es-DO',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'}).format(new Date(`${date}T12:00:00Z`));
+  const clock = value => { const d=new Date(value); return Number.isNaN(d.valueOf()) ? String(value) : new Intl.DateTimeFormat('es-DO',{timeZone:'America/Santo_Domingo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(d); };
+  function notice(text, latest) {
+    if(!error) return;
+    error.classList.toggle('global-notice', latest!==undefined);
+    error.textContent=text;
+    if(latest){ const button=el('button','btn-hoy',`Ver resultados del ${dateText(latest)}`); button.type='button'; button.addEventListener('click',()=>select(latest)); error.append(button); }
+    error.hidden=false;
+  }
   let selected=defaultDate(), displayed=[], displayedDate=null, inFlight=null, serial=0;
   const states={pending:'Pendiente',not_scheduled:'No programado',corrected:'Corregido',stale:'Desactualizado',deleted:'Retirado',unavailable:'No disponible'};
   function mode(value) { document.body.classList.toggle('light-mode',value==='light'); if ($('toggleDarkMode')) { $('toggleDarkMode').textContent=value==='light'?'☾':'☀'; $('toggleDarkMode').setAttribute('aria-label',value==='light'?'Modo oscuro':'Modo claro'); } }
@@ -51,16 +60,16 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   async function fetchDate(date){ const response=await fetch(date===today()?'/api/results/today':`/api/results/date/${encodeURIComponent(date)}`,{cache:'no-store'}); if(!response.ok){const e=new Error('HTTP');e.status=response.status;throw e;} return response.json(); }
   async function load(date,silent=false){
-    if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<minDate||date>maxDate()){if(error){error.textContent='Selecciona una fecha dentro del período disponible.';error.hidden=false;}return;}
+    if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<minDate||date>maxDate()){notice('Selecciona una fecha dentro del período disponible.');return;}
     if(inFlight?.date===date)return inFlight.promise;
     const ticket=++serial; if(error)error.hidden=true; if(!silent && displayedDate!==date && grid)grid.replaceChildren(el('p','draw-message','Cargando resultados…'));
     const promise=(async()=>{try{const data=await fetchDate(date); if(ticket!==serial)return; displayed=Array.isArray(data.results)?data.results.filter(inScope):[];displayedDate=date;render(displayed,data);
-      if(!displayed.length&&error){error.textContent=date===today()?'Aún no hay información disponible para hoy.':'Sin información histórica para esta fecha.';error.hidden=false;}
-      if($('interface-updated'))$('interface-updated').textContent=`Interfaz consultada: ${new Intl.DateTimeFormat('es-DO',{timeZone:'America/Santo_Domingo',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date())}. ${data.last_updated?`Última sincronización: ${data.last_updated}`:'Fecha de sincronización no disponible.'}`;
-    }catch(e){if(ticket!==serial)return;if(displayedDate!==date){displayed=[];displayedDate=null;render([]);}if(error){error.textContent=e.status===404?'Sin información histórica para esta fecha.':'Servicio temporalmente indisponible. Los resultados mostrados pueden estar desactualizados.';error.hidden=false;}}
+      if(!displayed.length){if(date===today())notice(data.latest_date?'Todavía no tenemos resultados de hoy.':'Todavía no tenemos resultados de hoy. Vuelve a intentarlo más tarde.',data.latest_date||null);else notice('Sin información histórica para esta fecha.',null);}
+      if($('interface-updated'))$('interface-updated').textContent=`Consultado a las ${new Intl.DateTimeFormat('es-DO',{timeZone:'America/Santo_Domingo',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date())}${data.last_updated?` · Última sincronización: ${clock(data.last_updated)}`:''}`;
+    }catch(e){if(ticket!==serial)return;if(displayedDate!==date){displayed=[];displayedDate=null;render([]);}if(e.status===404)notice('Sin información histórica para esta fecha.',null);else notice('Servicio temporalmente indisponible. Los resultados mostrados pueden estar desactualizados.');}
     finally{if(inFlight?.promise===promise)inFlight=null;}})(); inFlight={date,promise};return promise;
   }
-  function select(date){if(!date||date<minDate||date>maxDate()){if(error){error.textContent='Fecha fuera del período disponible.';error.hidden=false;}return;}selected=date;if(picker){picker.value=date;picker.min=minDate;picker.max=maxDate();}if($('hero-title'))$('hero-title').textContent=date===today()?'Resultados de Hoy':`Resultados del ${dateText(date)}`;load(date);}
+  function select(date){if(!date||date<minDate||date>maxDate()){notice('Fecha fuera del período disponible.');return;}selected=date;if(picker){picker.value=date;picker.min=minDate;picker.max=maxDate();}if($('hero-title'))$('hero-title').textContent=date===today()?'Resultados de Hoy':`Resultados del ${dateText(date)}`;document.title=`TuNumeroLoteriaRD — Resultados del ${longDate(date)}`;load(date);}
   if(picker){picker.min=minDate;picker.max=maxDate();picker.value=selected||'';picker.addEventListener('change',()=>select(picker.value));}
   $('btn-hoy')?.addEventListener('click',()=>select(defaultDate())); $('btn-ayer')?.addEventListener('click',()=>select(shift(defaultDate()||minDate,-1)));
   $('btn-anterior')?.addEventListener('click',()=>select(shift(selected,-1))); $('btn-siguiente')?.addEventListener('click',()=>select(shift(selected,1)));

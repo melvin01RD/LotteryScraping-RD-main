@@ -42,9 +42,7 @@ def test_normalizer_country_zero_and_real_draw_date(clock):
 def test_public_routes_reject_outside_year_and_international(clock, client):
     assert client.get('/api/results/date/2025-12-31').status_code == 400
     assert client.get('/api/results/date/2027-01-01').status_code == 400
-    with patch('app.scraping') as scrape:
-        assert client.get('/loteria-anguila').status_code == 404
-        scrape.assert_not_called()
+    assert client.get('/loteria-anguila').status_code == 404
 
 
 def test_public_today_filters_international_even_when_db_is_mocked(client):

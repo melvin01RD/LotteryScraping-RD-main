@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: '1'
+  # Un test saltado (sin PostgreSQL, Flask o Chromium) hace fallar el trabajo.
+  LOTTERY_FAIL_ON_SKIP: '1'
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      LOTTERY_TEST_DSN: host=127.0.0.1 port=5432 user=postgres password=test dbname=postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: python -m pip install -r backend/requirements-dev.txt pip-audit==2.10.1
+      - run: python -m playwright install --with-deps chromium
+      - name: Tests unitarios, PostgreSQL y calendario
+        working-directory: backend
+        run: python -m pytest -q -rs --ignore=tests/test_integration.py
+      - name: Vulnerabilidades de Python
+        run: python -m pip_audit -r backend/requirements.txt
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+      ENLOTERIA_READ_ENABLED: 'true'
+      LOTTERY_INTEGRATION_BASE_URL: http://127.0.0.1:5000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: python -m pip install -r backend/requirements-dev.txt
+      - name: Crear esquema y datos de prueba
+        run: |
+          for file in schema.sql migrations/002_enloteria.sql migrations/003_public_results.sql tests/integration_seed.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "backend/$file"
+          done
+      - name: Tests contra Flask real
+        working-directory: backend
+        run: |
+          python app.py &
+          curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:5000/ready
+          python -m pytest -q -rs tests/test_integration.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:contact
+      - run: node --test tests/rollover.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - name: Vulnerabilidades de Node
+        run: npm audit --omit=dev

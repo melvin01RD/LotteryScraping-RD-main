@@ -1,7 +1,15 @@
-"""Ingesta incremental. El marcador solo avanza al confirmar el lote completo."""
+"""Ingesta incremental. El marcador solo avanza al confirmar el lote completo.
+
+Un evento inválido no detiene el lote: queda en enloteria_events con
+mapping_status='rejected' y se vuelve a evaluar en cada ciclo.
+"""
+import hashlib
+import json
+import logging
+import math
 from contextlib import closing
 from collections import Counter
-from datetime import timedelta, date
+from datetime import datetime, timedelta, timezone, date
 from result_scope import bounds
 from psycopg2.extras import Json
 
@@ -12,7 +20,11 @@ from services.lottery_normalizer import normalize
 def persist(cur, event, row):
     cur.execute("""
         INSERT INTO enloteria_events(event_id,event_type,event_created_at,payload,mapping_status)
-        VALUES (%s,%s,%s,%s,'mapped') ON CONFLICT DO NOTHING
+        VALUES (%s,%s,%s,%s,'mapped')
+        ON CONFLICT (event_id) DO UPDATE
+        SET event_type=excluded.event_type,event_created_at=excluded.event_created_at,
+            payload=excluded.payload,mapping_status='mapped'
+        WHERE enloteria_events.mapping_status='rejected'
     """, (row['provider_event_id'], row['event_type'], row['provider_event_created_at'], Json(event)))
     if not cur.rowcount:
         return 'duplicate'
@@ -33,6 +45,62 @@ def persist(cur, event, row):
     return row['event_type'] if cur.rowcount else 'older'
 
 
+def classify(event):
+    """normalize() sin excepciones: una estructura inesperada también se rechaza."""
+    try:
+        return normalize(event)
+    except (AttributeError, TypeError, KeyError, ValueError):
+        return None, 'invalid_event'
+
+
+def storable(value):
+    """JSONB no admite el carácter nulo, surrogates sueltos ni NaN: bloquearían el lote."""
+    if isinstance(value, str):
+        return value.replace('\x00', '').encode('utf-8', 'replace').decode('utf-8')
+    if isinstance(value, dict):
+        return {storable(key): storable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [storable(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def reject(cur, event, reason, received_at):
+    """Guarda el evento inválido para revisión. Devuelve True si es nuevo."""
+    payload = json.dumps(event, sort_keys=True)
+    fields = event if isinstance(event, dict) else {}
+    event_id = str(fields.get('id') or '')
+    if not event_id or len(event_id) > 200:
+        event_id = 'sin-id:' + hashlib.sha256(payload.encode()).hexdigest()
+    try:
+        created = datetime.fromisoformat(fields['created_at'].replace('Z', '+00:00'))
+        if created.tzinfo is None:
+            raise ValueError()
+        created = created.astimezone(timezone.utc)
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        created = received_at
+    cur.execute("""
+        INSERT INTO enloteria_events(event_id,event_type,event_created_at,payload,mapping_status)
+        VALUES (%s,%s,%s,%s::jsonb,'rejected') ON CONFLICT DO NOTHING
+    """, (event_id, str(fields.get('type') or 'desconocido'), created, payload))
+    if cur.rowcount:
+        logging.warning('event_rejected event_id=%s reason=%s', event_id, reason)
+    return bool(cur.rowcount)
+
+
+def retry_rejected(cur, counts):
+    """Reintenta lo rechazado: por ejemplo, un sorteo con fecha de mañana."""
+    cur.execute("""SELECT payload FROM enloteria_events
+                   WHERE mapping_status='rejected' AND received_at > now()-interval '30 days'
+                   ORDER BY event_created_at,event_id LIMIT 500""")
+    for stored in cur.fetchall():
+        row, error = classify(stored['payload'])
+        if not error:
+            persist(cur, stored['payload'], row)
+            counts['recovered'] += 1
+
+
 def synchronize(client, days=7):
     # Nunca mantener una transacción abierta durante la paginación HTTP.
     with closing(get_connection()) as conn, conn, conn.cursor() as cur:
@@ -48,6 +116,7 @@ def synchronize(client, days=7):
              state['started'] - timedelta(days=days))
     counts = Counter()
     batch = []
+    rejected = []
     next_cursor = previous_cursor
     query = {'cursor': previous_cursor} if previous_cursor else {'since_time': start.isoformat()}
     for page in client.pages(**query):
@@ -57,21 +126,20 @@ def synchronize(client, days=7):
             if isinstance(cursor, bool) or not isinstance(cursor, (str, int)) or not str(cursor):
                 raise ValueError('invalid_cursor')
             next_cursor = str(cursor)
-        for event in page['events']:
+        for event in map(storable, page['events']):
             # Una corrección anterior al inicio del histórico no debe detener la descarga.
-            drawing = (event.get('data') or {}).get('drawing') or {}
             try:
-                day = date.fromisoformat(drawing['date'])
+                day = date.fromisoformat(event['data']['drawing']['date'])
             except (KeyError, TypeError, ValueError):
                 day = None
             if day and day < bounds()[0]:
                 counts['before_start'] += 1
                 continue
-            row, error = normalize(event)
+            row, error = classify(event)
             if error in ('unmapped', 'excluded_country', 'synthetic_or_invalid'):
                 counts[error] += 1
             elif error:
-                raise ValueError(error)
+                rejected.append((event, error))
             else:
                 batch.append((event, row))
     if not counts['pages']:
@@ -85,6 +153,10 @@ def synchronize(client, days=7):
         current = cur.fetchone()
         if (current['last_synced_at'], current['synchronization_cursor']) != (previous, previous_cursor):
             return {'skipped_concurrent': 1}
+        retry_rejected(cur, counts)
+        for event, error in rejected:
+            if reject(cur, event, error, state['started']):
+                counts['rejected'] += 1
         for event, row in batch:
             counts[persist(cur, event, row)] += 1
         cur.execute("""UPDATE enloteria_sync_state SET last_synced_at=%s, synchronization_cursor=%s

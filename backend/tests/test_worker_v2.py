@@ -32,3 +32,12 @@ def test_worker_retries_after_failure_without_exposing_error(monkeypatch, capsys
     assert 'RuntimeError' in output.err
     assert 'sensitive test detail' not in output.err
     assert '"pages": 1' in output.out
+
+
+@pytest.mark.parametrize('report,code', [({'pages': 1}, 0), ({'pages': 1, 'rejected': 2}, 2)])
+def test_worker_exit_code_reports_rejected_events(monkeypatch, capsys, report, code):
+    monkeypatch.setattr(cli, 'EnLoteriaClient', object)
+    monkeypatch.setattr(sync, 'synchronize', lambda *_: report)
+    monkeypatch.setattr(sys, 'argv', ['sync_enloteria.py', '--apply'])
+    assert cli.main() == code
+    assert ('rechazados: 2' in capsys.readouterr().err) == (code == 2)
