@@ -29,7 +29,11 @@ def main():
             try:
                 report = synchronize(EnLoteriaClient(), args.days)
                 print(json.dumps(report), flush=True)
-                status = 0
+                # Los datos válidos ya están guardados; el código 2 hace visible la alerta.
+                status = 2 if report.get('rejected') else 0
+                if status:
+                    print(f"Eventos rechazados: {report['rejected']}. Revisar enloteria_events "
+                          "con mapping_status='rejected'.", file=sys.stderr, flush=True)
             except Exception as exc:
                 print('Sincronización fallida:', type(exc).__name__, file=sys.stderr, flush=True)
                 status = 1

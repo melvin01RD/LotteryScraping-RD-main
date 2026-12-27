@@ -878,7 +878,7 @@ body.light-mode .date-input::-webkit-calendar-picker-indicator {
 ================================================ */
 .global-error {
   padding: 0.75rem 1.1rem;
-  margin: 1.25rem 0 0;
+  margin: 1.25rem 0;
   background: rgba(248, 113, 113, 0.08);
   border: 1px solid rgba(248, 113, 113, 0.25);
   border-radius: 10px;
@@ -892,6 +892,18 @@ body.light-mode .global-error {
   background: rgba(220, 38, 38, 0.06);
   border-color: rgba(220, 38, 38, 0.2);
   color: #dc2626;
+}
+
+/* Aviso informativo: sin resultados no es un error */
+.global-error.global-notice,
+body.light-mode .global-error.global-notice {
+  background: var(--bg-secondary);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+.global-notice .btn-hoy {
+  margin-left: 0.75rem;
 }
 
 /* ================================================
@@ -1196,5 +1208,14 @@ body {
     width: 100%;
     min-height: 48px;
     font-size: 1rem;
+  }
+}
+
+/* Selector de fecha en móvil: ‹ fecha › en una fila y los atajos debajo */
+@media (max-width: 767px) {
+  .date-picker-inner .date-input {
+    flex: 1 1 calc(100% - 145px);
+    width: auto;
+    margin-bottom: 0;
   }
 }

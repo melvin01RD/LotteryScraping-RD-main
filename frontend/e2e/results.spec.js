@@ -131,3 +131,27 @@ test('un resultado nuevo aparece en el ciclo automático sin perder los anterior
   await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
   await expect(page.locator('[data-draw-id]')).toHaveCount(11);
 });
+
+test('sin resultados hoy ofrece los últimos disponibles', async ({page}) => {
+  await page.unroute('**/api/results/**');
+  await page.route('**/api/results/**', route => {
+    const url=route.request().url();
+    if(url.endsWith('/config')) return route.fulfill({json:{min_date:'2026-01-01'}});
+    return route.fulfill({json:url.endsWith('/today') ? {results:[],latest_date:'2026-03-14'} : sample});
+  });
+  await page.goto('/');
+  await expect(page.locator('#global-error')).toContainText('Todavía no tenemos resultados de hoy');
+  await page.getByRole('button',{name:'Ver resultados del 14/03/2026'}).click();
+  await expect(page.locator('#fecha-picker')).toHaveValue('2026-03-14');
+  await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
+  await expect(page.locator('#global-error')).toBeHidden();
+});
+
+test.describe('visitante en Madrid', () => {
+  test.use({timezoneId:'Europe/Madrid'});
+  test('el título usa la fecha dominicana', async ({page}) => {
+    await page.clock.setFixedTime(new Date('2026-12-27T01:15:00Z'));
+    await page.goto('/');
+    await expect(page).toHaveTitle(/sábado, 26 de diciembre/);
+  });
+});

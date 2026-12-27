@@ -18,6 +18,7 @@ from db import (
     get_connection, sync_info,
     limit_statement_time,
     get_results_by_date,
+    get_latest_date,
     save_results,
     date_exists_in_db,
     archive_and_cleanup,
@@ -512,6 +513,15 @@ def results_by_date(date_str):
 # ENDPOINT: Resultados del día actual
 # ============================================================
 
+def latest_date_or_none():
+    """Dato auxiliar: si falla, la respuesta principal sigue siendo válida."""
+    try:
+        return get_latest_date()
+    except Exception:
+        logging.warning('latest_date_unavailable')
+        return None
+
+
 @app.route('/api/results/today')
 def results_today(local_day=None):
     day = default_date(local_day)
@@ -521,8 +531,11 @@ def results_today(local_day=None):
     try:
         results = [row for row in get_results_by_date(today_str) if ACTIVE_DRAWS.get(str(row.get('lottery_id'))) == row.get('draw_name')]
         status, updated = sync_info()
-        return jsonify({"date": today_str, "source": "database", "results": results,
-                        "refresh_status": status, "last_updated": updated})
+        payload = {"date": today_str, "source": "database", "results": results,
+                   "refresh_status": status, "last_updated": updated}
+        if not results:
+            payload["latest_date"] = latest_date_or_none()
+        return jsonify(payload)
     except Exception:
         return jsonify({"error": "database_unavailable", "date": today_str}), 503
 

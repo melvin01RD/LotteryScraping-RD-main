@@ -9,14 +9,14 @@
   <meta name="description" content="Resultados de lotería en tiempo real. Números de Leidsa, Loteka, Lotería Nacional, La Primera y más loterías dominicanas actualizados diariamente.">
   <meta name="keywords" content="lotería dominicana, lotería RD, resultados lotería hoy, leidsa, loteka, lotería nacional, números lotería República Dominicana">
   <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://www.loteriasdominicanas.app/">
+  <link rel="canonical" href="https://tunumeroloteriard.vercel.app/">
 
   <!-- Open Graph -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="Lotería RD — Resultados de hoy">
   <meta property="og:description" content="Números de Leidsa, Loteka, Lotería Nacional y más. Actualizados en tiempo real.">
-  <meta property="og:url" content="https://www.loteriasdominicanas.app/">
-  <meta property="og:image" content="https://www.loteriasdominicanas.app/assets/og-image.png">
+  <meta property="og:url" content="https://tunumeroloteriard.vercel.app/">
+  <meta property="og:image" content="https://tunumeroloteriard.vercel.app/assets/og-image.png">
   <meta property="og:locale" content="es_DO">
   <meta property="og:site_name" content="LoteríasRD">
 
@@ -24,7 +24,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Lotería RD — Resultados de hoy">
   <meta name="twitter:description" content="Números de Leidsa, Loteka, Lotería Nacional y más. Actualizados en tiempo real.">
-  <meta name="twitter:image" content="https://www.loteriasdominicanas.app/assets/og-image.png">
+  <meta name="twitter:image" content="https://tunumeroloteriard.vercel.app/assets/og-image.png">
 
   <!-- Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&display=swap" rel="stylesheet" />
@@ -41,12 +41,12 @@
     "@context": "https://schema.org",
     "@type": "WebSite",
     "name": "LoteríasRD",
-    "url": "https://www.loteriasdominicanas.app",
+    "url": "https://tunumeroloteriard.vercel.app",
     "description": "Resultados de lotería dominicana en tiempo real",
     "inLanguage": "es-DO",
     "potentialAction": {
       "@type": "SearchAction",
-      "target": "https://www.loteriasdominicanas.app/?consultar={search_term_string}",
+      "target": "https://tunumeroloteriard.vercel.app/?consultar={search_term_string}",
       "query-input": "required name=search_term_string"
     }
   }
@@ -507,17 +507,6 @@
   <!-- Custom JS -->
   <script src="app.js"></script>
 
-  <!-- Fecha dinámica en título y og:title (mejora CTR) -->
-  <script>
-    (function() {
-      const hoy = new Date().toLocaleDateString('es-DO', {
-        weekday: 'long', day: 'numeric', month: 'long'
-      });
-      document.title = 'Lotería RD — Resultados del ' + hoy;
-      const ogTitle = document.querySelector('meta[property="og:title"]');
-      if (ogTitle) ogTitle.setAttribute('content', 'Lotería RD — Resultados del ' + hoy);
-    })();
-  </script>
 
 </body>
 </html>

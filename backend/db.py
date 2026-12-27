@@ -70,6 +70,19 @@ def get_results_by_date(date_str: str):
             return [dict(r) for r in rows]
 
 
+def get_latest_date():
+    """Fecha más reciente con resultados públicos, o None si no hay ninguna."""
+    with closing(get_connection()) as connection, connection as conn, conn.cursor() as cur:
+        limit_statement_time(cur)
+        cur.execute(f"""
+            SELECT max(draw_date) AS latest FROM {public_table()}
+            WHERE draw_date BETWEEN %s AND %s AND (lottery_id, draw_name) IN
+                (SELECT * FROM unnest(%s::text[], %s::text[]))
+        """, (*bounds(), list(ACTIVE_DRAWS), list(ACTIVE_DRAWS.values())))
+        latest = cur.fetchone()['latest']
+        return latest.isoformat() if latest else None
+
+
 def get_latest_results():
     """
     Retorna los resultados más recientes de cada sorteo.
