@@ -30,6 +30,8 @@ test('tarjetas individuales, ceros y extras', async ({page}) => {
 test('fecha histórica, hoy, ayer y búsqueda de 00', async ({page}) => {
   await page.goto('/'); await page.locator('#fecha-picker').fill('2026-03-14'); await page.locator('#fecha-picker').blur();
   await expect(page.locator('#hero-title')).toContainText('14/03/2026');
+  // La búsqueda va al servidor: ya no depende de la fecha en pantalla.
+  await page.route('**/api/results/search?**', route => route.fulfill({json:{numbers:['00'],from:'2026-01-01',to:'2026-12-17',total:1,limit:50,results:[sample.results[1]]}}));
   await page.locator('#num1').fill('00'); await page.locator('#btn-consultar').click();
   await expect(page.locator('#consultar-resultados')).toContainText('Gana Más');
   await expect(page.locator('#consultar-resultados')).toContainText('posición 1');
@@ -86,7 +88,7 @@ test('respuesta lenta no sobrescribe una fecha elegida después', async ({page})
 
 test('modo claro persiste', async ({page}) => { await page.goto('/'); await page.locator('#toggleDarkMode').click(); await expect(page.locator('body')).toHaveClass(/light-mode/); await page.reload(); await expect(page.locator('body')).toHaveClass(/light-mode/); });
 
-test('estadísticas excluyen internacionales y resultados de 2025', async ({page}) => {
+test('las tarjetas excluyen internacionales y resultados de 2025', async ({page}) => {
   await page.unroute('**/api/results/**');
   await page.route('**/api/results/**', route => route.fulfill({json:route.request().url().endsWith('/config') ? {min_date:'2026-01-01',max_date:'2026-12-17'} : {...sample, results:[
     {lottery_id:'9',draw_name:'Gana Más',draw_date:'2026-03-14',numbers:[0,1,9]},
@@ -94,10 +96,8 @@ test('estadísticas excluyen internacionales y resultados de 2025', async ({page
     {lottery_id:'9',draw_name:'Gana Más',draw_date:'2025-12-31',numbers:[77,77,77]}
   ]}}));
   await page.goto('/'); await expect(page.locator('[data-draw-id="9"]')).toContainText('00');
-  await page.locator('.stats-nav-link[data-stats="calientes"]').evaluate(el=>el.click());
-  await expect(page.locator('#calientes-content')).toContainText('00: 1');
-  await expect(page.locator('#calientes-content')).not.toContainText('88');
-  await expect(page.locator('#calientes-content')).not.toContainText('77');
+  await expect(page.locator('main')).not.toContainText('88');
+  await expect(page.locator('main')).not.toContainText('77');
 });
 
 for (const [width,height] of [[360,800],[390,844],[412,915],[768,1024],[1366,768],[1920,1080]]) {
@@ -128,7 +128,7 @@ test('un resultado nuevo aparece en el ciclo automático sin perder los anterior
     return route.fulfill({json:data});
   });
   await page.goto('/'); await expect(page.locator('[data-draw-id="13"]')).toContainText('76');
-  await expect(page.locator('[data-draw-id="1"]')).toContainText('Sin información');
+  await expect(page.locator('[data-draw-id="1"]')).toContainText('Aún sin publicar');
   await page.clock.fastForward(60000);
   await expect(page.locator('[data-draw-id="1"]')).toContainText('04');
   await expect(page.locator('[data-draw-id="13"]')).toContainText('76');

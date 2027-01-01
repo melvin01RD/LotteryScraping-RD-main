@@ -11,7 +11,7 @@ import psycopg2
 import psycopg2.extras
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
-from result_scope import ACTIVE_DRAWS, allowed_date, bounds, business_date
+from result_scope import ACTIVE_DRAWS, QUINIELA_DRAWS, allowed_date, bounds, business_date
 from datetime import date
 
 load_dotenv()
@@ -194,6 +194,55 @@ def search_number_in_results(number: int, months_back: int = 3):
             """, (max(since, bounds()[0]), bounds()[1], list(ACTIVE_DRAWS), list(ACTIVE_DRAWS.values()), json.dumps([number])))
             rows = cur.fetchall()
             return [dict(r) for r in rows]
+
+
+def get_number_stats(days: int):
+    """Veces que salió cada número de 00 a 99 en las quinielas de los últimos `days` días, hoy incluido."""
+    minimum, maximum = bounds()
+    since = max(maximum - timedelta(days=days - 1), minimum)
+    with reading() as conn, conn.cursor() as cur:
+        limit_statement_time(cur)
+        cur.execute(f"""
+            WITH draws AS MATERIALIZED (
+                SELECT numbers FROM {public_table()}
+                WHERE draw_date BETWEEN %s AND %s
+                  AND (lottery_id, draw_name) IN (SELECT * FROM unnest(%s::text[], %s::text[]))
+                  AND jsonb_typeof(numbers) = 'array' AND numbers <> '[]'::jsonb
+            ), counts AS (
+                SELECT lpad(value, 2, '0') AS number, count(*) AS times
+                FROM draws CROSS JOIN LATERAL jsonb_array_elements_text(numbers)
+                WHERE value ~ '^[0-9]{{1,2}}$'
+                GROUP BY 1
+            )
+            SELECT (SELECT count(*) FROM draws) AS total,
+                   (SELECT jsonb_object_agg(number, times) FROM counts) AS counts
+        """, (since, maximum, list(QUINIELA_DRAWS), list(QUINIELA_DRAWS.values())))
+        row = cur.fetchone()
+    counts = row['counts'] or {}
+    return {'from': since.isoformat(), 'to': maximum.isoformat(), 'total_draws': row['total'],
+            'numbers': [{'number': f'{n:02d}', 'count': counts.get(f'{n:02d}', 0)} for n in range(100)]}
+
+
+def search_draws(numbers: list, limit: int = 50):
+    """Quinielas públicas que tienen todos los números, del más reciente al más antiguo."""
+    minimum, maximum = bounds()
+    with reading() as conn, conn.cursor() as cur:
+        limit_statement_time(cur)
+        cur.execute(f"""
+            SELECT lottery_id, draw_name, draw_date, numbers, extra, count(*) OVER () AS total
+            FROM {public_table()}
+            WHERE draw_date BETWEEN %s AND %s
+              AND (lottery_id, draw_name) IN (SELECT * FROM unnest(%s::text[], %s::text[]))
+              AND numbers @> %s::jsonb
+            ORDER BY draw_date DESC, lottery_id, draw_name
+            LIMIT %s
+        """, (minimum, maximum, list(QUINIELA_DRAWS), list(QUINIELA_DRAWS.values()), json.dumps(numbers), limit))
+        rows = [dict(r) for r in cur.fetchall()]
+    total = rows[0]['total'] if rows else 0
+    for row in rows:
+        del row['total']
+        row['draw_date'] = row['draw_date'].isoformat()
+    return {'from': minimum.isoformat(), 'to': maximum.isoformat(), 'total': total, 'limit': limit, 'results': rows}
 
 
 def date_exists_in_db(date_str: str) -> bool:

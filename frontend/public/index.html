@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
   <title>TuNumeroLoteriaRD — Resultados de lotería de hoy en República Dominicana</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 
   <!-- SEO Primario -->
   <meta name="description" content="Resultados de lotería en tiempo real. Números de Leidsa, Loteka, Lotería Nacional, La Primera y más loterías dominicanas actualizados diariamente.">
@@ -158,7 +159,7 @@
   </nav>
 
   <!-- ===================== STATS PANEL ===================== -->
-  <div id="stats-panel" class="stats-panel" hidden>
+  <div id="stats-panel" class="stats-panel" role="region" aria-label="Estadísticas" tabindex="-1" hidden>
     <div class="container">
       <div class="stats-header">
         <div class="stats-tabs">
@@ -172,12 +173,12 @@
       </div>
 
       <div id="tab-calientes" class="stats-pane">
-        <p class="stats-note">Números que más veces aparecieron en los resultados más recientes.</p>
+        <p class="stats-note">Los 10 números que más salieron en los últimos 30 días.</p>
         <div id="calientes-content"></div>
       </div>
 
       <div id="tab-frios" class="stats-pane" hidden>
-        <p class="stats-note">Números que menos veces aparecieron en los resultados más recientes.</p>
+        <p class="stats-note">Los 10 números que menos salieron en los últimos 30 días.</p>
         <div id="frios-content"></div>
       </div>
 
@@ -226,7 +227,7 @@
       <!-- Lotería Nacional -->
       <div class="col-md-6" id="card-nacional">
         <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #3b82f6; --gc2: #1d4ed8;">
+          <div class="card-header-custom" style="--gc1: #1d4ed8; --gc2: #1d4ed8;">
             <span class="card-icon">🏆</span>
             <span class="card-name">Lotería Nacional</span>
             <span id="badge-nacional" class="card-badge ms-auto"></span>
@@ -257,7 +258,7 @@
       <!-- Leidsa -->
       <div class="col-md-6" id="card-leidsa">
         <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #22c55e; --gc2: #15803d;">
+          <div class="card-header-custom" style="--gc1: #15803d; --gc2: #15803d;">
             <span class="card-icon">🎰</span>
             <span class="card-name">Leidsa</span>
             <span id="badge-leidsa" class="card-badge ms-auto"></span>
@@ -288,7 +289,7 @@
       <!-- Loteka -->
       <div class="col-md-6" id="card-loteka">
         <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #f97316; --gc2: #c2410c;">
+          <div class="card-header-custom" style="--gc1: #c2410c; --gc2: #c2410c;">
             <span class="card-icon">🎯</span>
             <span class="card-name">Loteka</span>
             <span id="badge-loteka" class="card-badge ms-auto"></span>
@@ -319,7 +320,7 @@
       <!-- Lotería Real -->
       <div class="col-md-6" id="card-real">
         <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #ef4444; --gc2: #b91c1c;">
+          <div class="card-header-custom" style="--gc1: #b91c1c; --gc2: #b91c1c;">
             <span class="card-icon">👑</span>
             <span class="card-name">Lotería Real</span>
             <span id="badge-real" class="card-badge ms-auto"></span>
@@ -350,7 +351,7 @@
       <!-- La Suerte -->
       <div class="col-md-6" id="card-suerte">
         <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #a855f7; --gc2: #7e22ce;">
+          <div class="card-header-custom" style="--gc1: #7e22ce; --gc2: #7e22ce;">
             <span class="card-icon">🍀</span>
             <span class="card-name">La Suerte Dominicana</span>
             <span id="badge-suerte" class="card-badge ms-auto"></span>
@@ -381,7 +382,7 @@
       <!-- La Primera -->
       <div class="col-md-6" id="card-primera">
         <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #14b8a6; --gc2: #0f766e;">
+          <div class="card-header-custom" style="--gc1: #0f766e; --gc2: #0f766e;">
             <span class="card-icon">⭐</span>
             <span class="card-name">La Primera</span>
             <span id="badge-primera" class="card-badge ms-auto"></span>
@@ -416,17 +417,18 @@
   <section id="seccion-consultar" class="consultar-section">
     <div class="container">
       <h2 class="consultar-title">Consultar Números</h2>
-      <p class="consultar-subtitle">¿Salió tu número? Búscalo en todas las loterías</p>
+      <p class="consultar-subtitle">¿Salió tu número? <span id="busqueda-desde"></span></p>
 
-      <div class="consultar-inputs">
-        <input type="text" class="numero-input" id="num1" maxlength="2" placeholder="00" inputmode="numeric" />
-        <input type="text" class="numero-input" id="num2" maxlength="2" placeholder="00" inputmode="numeric" />
-        <input type="text" class="numero-input" id="num3" maxlength="2" placeholder="00" inputmode="numeric" />
-        <button id="btn-consultar" class="btn-consultar">
+      <form class="consultar-inputs" id="form-numeros">
+        <input type="text" class="numero-input" id="num1" aria-label="Primer número, de 00 a 99" maxlength="2" placeholder="00" inputmode="numeric" />
+        <input type="text" class="numero-input" id="num2" aria-label="Segundo número, opcional" maxlength="2" placeholder="00" inputmode="numeric" />
+        <input type="text" class="numero-input" id="num3" aria-label="Tercer número, opcional" maxlength="2" placeholder="00" inputmode="numeric" />
+        <button type="submit" id="btn-consultar" class="btn-consultar">
           <i class="fas fa-search me-1"></i>Consultar
         </button>
-      </div>
+      </form>
 
+      <p id="busqueda-estado" role="status"></p>
       <div id="consultar-resultados" class="consultar-resultados"></div>
     </div>
   </section>

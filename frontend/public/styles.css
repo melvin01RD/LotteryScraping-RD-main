@@ -733,9 +733,14 @@ body.light-mode .date-input::-webkit-calendar-picker-indicator {
   white-space: nowrap;
 }
 
-.btn-hoy:hover {
+.btn-hoy:hover:not(:disabled) {
   background: var(--gold);
   color: #0f172a;
+}
+
+.btn-hoy:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 /* ================================================
@@ -812,6 +817,11 @@ body.light-mode .date-input::-webkit-calendar-picker-indicator {
 
 .btn-consultar:hover {
   background: var(--gold-light);
+}
+
+#busqueda-estado {
+  color: var(--text-primary);
+  min-height: 1.5em;
 }
 
 .consultar-resultados {
@@ -997,6 +1007,24 @@ html {
 
 body {
   overflow-x: hidden;
+}
+
+/* El encabezado fijo no debe tapar el destino de un enlace */
+[data-draw-id],
+.stats-panel,
+.consultar-section {
+  scroll-margin-top: 5.5rem;
+}
+
+/* El botón flotante taparía Consultar, que en móvil ocupa todo el ancho */
+@media (max-width: 767px) {
+  .btn-refresh.sobre-formulario {
+    visibility: hidden;
+  }
+
+  .consultar-inputs input {
+    margin-bottom: 0;
+  }
 }
 
 /* Evitar zoom en inputs en iOS (font-size >= 16px) */

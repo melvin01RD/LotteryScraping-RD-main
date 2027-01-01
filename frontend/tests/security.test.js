@@ -59,10 +59,17 @@ describe.each(pages)('%s', name => {
     });
 });
 
+test.each(pages)('%s declara el favicon propio', async name => {
+    expect(html[name]).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml">');
+    const res = await request.get('/favicon.svg');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/svg/);
+});
+
 describe('proxy a Flask', () => {
     test.each(['/nacional', '/leidsa', '/loteria-loteka', '/loteria-la-suerte', '/real', '/primera', '/primera-noche',
         '/gana-mas', '/loto-leidsa', '/loto-mas', '/ready', '/api/results/config', '/api/results/today',
-        '/api/results/date/2026-03-11'])('%s usa timeout', async route => {
+        '/api/results/date/2026-03-11', '/api/results/search?numbers=22,15', '/api/stats/numbers?days=30'])('%s usa timeout', async route => {
         mockGet.mockResolvedValue({ status: 200, data: [route] });
         const res = await request.get(route);
         expect(res.status).toBe(200);

@@ -14,6 +14,8 @@ ACTIVE_DRAWS = {'1': 'La Primera Día', '3': 'La Suerte 12:30', '5': 'Quiniela R
                 '7': 'Quiniela LoteDom', '9': 'Gana Más', '10': 'La Suerte 18:00',
                 '12': 'Quiniela Loteka', '13': 'Lotería Nacional', '15': 'Quiniela Leidsa',
                 '16': 'Primera Noche', '19': 'Loto - Super Loto Más'}
+# Estadísticas y búsqueda de números: solo quinielas, sin la Loto (19).
+QUINIELA_DRAWS = {key: name for key, name in ACTIVE_DRAWS.items() if key != '19'}
 
 def business_date():
     return datetime.now(ZoneInfo('America/Santo_Domingo')).date()
