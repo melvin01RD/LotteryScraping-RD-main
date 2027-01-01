@@ -15,11 +15,11 @@ Navegador ──► Express (frontend/) ──► Flask (backend/) ────�
 ```
 
 - **Las páginas nunca consultan al proveedor ni hacen scraping.** Flask solo lee la base; el
-  sincronizador es el único que escribe resultados.
+  sincronizador es el único que escribe resultados. La excepción es la Loto, que se registra a mano con clave.
 - **Express** sirve los archivos de `frontend/public`, reenvía la API a Flask, envía el formulario de
   contacto con Resend y pone las cabeceras de seguridad. En Vercel también los estáticos pasan por Express.
-- **Mi Loto AI** funciona en el navegador con `frontend/public/data/loto-2026.json`. Para agregar sorteos
-  basta con editar `draws` y `cutoff`: la página valida estructura y rangos, y toma de ahí sus textos.
+- **Mi Loto AI** une el historial publicado en `frontend/public/data/loto-*.json` (desde septiembre de 2023) con
+  los sorteos de la tabla `loto_draws`, que tienen prioridad. Sin base de datos sigue funcionando con los archivos.
 
 | Ruta | Contenido |
 |---|---|
@@ -70,6 +70,7 @@ En macOS, AirPlay suele ocupar el 5000: cambia `PORT` en `backend/.env` y `FLASK
 | `ENLOTERIA_CONNECT_TIMEOUT`, `ENLOTERIA_READ_TIMEOUT` | sincronizador | Segundos de espera (opcionales) |
 | `RESULTS_START_YEAR`, `RESULTS_COUNTRY` | Flask, sincronizador | Primer año visible (`2026`) y país (`DO`) |
 | `ADMIN_SECRET` | Flask | Protege `POST /api/admin/archive` |
+| `LOTO_ADMIN_KEY` | Flask | Clave para registrar sorteos de la Loto, de 16 caracteres o más. Sin ella el guardado responde 503 |
 | `FLASK_URL` | Express | URL del backend. En Vercel la define `vercel.json` |
 | `RESEND_API_KEY`, `CONTACT_FROM`, `CONTACT_TO` | Express | Formulario de contacto; sin ellas responde 503 |
 | `CORS_ORIGINS`, `PORT` | ambos | Opcionales |
@@ -82,6 +83,9 @@ En macOS, AirPlay suele ocupar el 5000: cambia `PORT` en `backend/.env` y `FLASK
 | `GET /api/results/date/AAAA-MM-DD` | Resultados de una fecha; 404 si no hay |
 | `GET /api/results/config` | Rango de fechas permitido |
 | `GET /health`, `GET /ready` | Proceso activo y base disponible |
+| `GET /api/loto/draws` | Sorteos de la Loto guardados |
+| `POST /api/loto/draws` | Guarda un sorteo, con `X-Loto-Key`. 409 si la fecha existe; `replace: true` lo corrige |
+| `DELETE /api/loto/draws/AAAA-MM-DD` | Elimina un sorteo, con `X-Loto-Key` |
 | `POST /api/contact` | Formulario de contacto (solo Express) |
 | `POST /api/admin/archive` | Archivado, con `X-Admin-Secret` (solo Flask) |
 
@@ -145,6 +149,25 @@ ORDER BY received_at DESC;
 El motivo aparece en el registro de Vercel o del workflow como `event_rejected event_id=… reason=…`. Si el proveedor
 lo reenvía corregido, o si cambias la validación en `services/lottery_normalizer.py`, se recupera solo en el
 siguiente ciclo. No lo edites a mano en la base.
+
+## Loto de Leidsa
+
+Activación, una sola vez y primero en QA:
+
+1. Ejecuta `backend/migrations/004_loto_draws.sql`. Solo crea la tabla `loto_draws`.
+2. Define `LOTO_ADMIN_KEY` en `backend/.env` y en Vercel. Genera una con
+   `python -c "import secrets; print(secrets.token_urlsafe(24))"`.
+3. Carga el historial:
+
+```powershell
+python backend/scripts/import_loto.py           # valida los archivos, no escribe
+python backend/scripts/import_loto.py --apply   # ESCRIBE en DATABASE_URL; no modifica lo ya guardado
+```
+
+Después de cada sorteo (miércoles y sábado, 9:00 p. m.) regístralo en Mi Loto AI → Sorteos → Registrar un sorteo.
+
+La pestaña **Teorías** juega cada teoría en los sorteos pasados usando solo los anteriores a cada uno y la compara
+con el azar (0.90 aciertos por sorteo). La lógica está en `frontend/public/js/mi-loto-theory.js`.
 
 ## Límite del formulario de contacto
 

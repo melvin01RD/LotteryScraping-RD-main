@@ -125,6 +125,31 @@ app.get('/api/results/date/:date', async (req, res) => {
     }
 });
 
+// ── Sorteos de la Loto ──────────────────────────────────────────
+
+async function forwardLoto(res, call) {
+    res.set('Cache-Control', 'no-store');
+    try {
+        const response = await call();
+        res.status(response.status || 200).json(response.data);
+    } catch (error) {
+        const { status, data } = error.response || {};
+        // Solo los errores previstos de Flask; cualquier otro fallo es "no disponible".
+        if ([400, 401, 404, 409, 503].includes(status) && (data?.error || data?.status)) res.status(status).json(data);
+        else res.status(503).json({ error: 'backend_unavailable' });
+    }
+}
+const lotoOptions = req => ({ timeout: 10000, headers: { 'X-Loto-Key': req.get('x-loto-key') || '' } });
+
+app.get('/api/loto/draws', (req, res) => forwardLoto(res, () => fromFlask('/api/loto/draws')));
+app.post('/api/loto/draws', express.json({ limit: '4kb' }), (req, res) =>
+    forwardLoto(res, () => axios.post(`${FLASK_URL}/api/loto/draws`, req.body ?? null, lotoOptions(req))));
+app.delete('/api/loto/draws/:date', (req, res) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(req.params.date)) return res.status(400).json({ error: 'invalid_date' });
+    return forwardLoto(res, () => axios.delete(`${FLASK_URL}/api/loto/draws/${req.params.date}`, lotoOptions(req)));
+});
+app.use('/api/loto', (err, req, res, next) => res.status(err.status === 413 ? 413 : 400).json({ error: 'invalid_body' }));
+
 // ── Todo lo demás no existe ─────────────────────────────────────
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));

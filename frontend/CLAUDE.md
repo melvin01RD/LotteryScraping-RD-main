@@ -9,6 +9,7 @@ Node.js 24, módulos ES. En Vercel, Express también sirve los archivos estátic
 | `src/contact.js` | `POST /api/contact` con Resend; límite en memoria como respaldo del firewall de Vercel (ver README) |
 | `public/app.js` | Inicio: tarjetas, fechas, estadísticas, consulta y tema |
 | `public/js/mi-loto-core.js`, `mi-loto-ai.js` | Lógica pura e interfaz de Mi Loto AI |
+| `public/js/mi-loto-theory.js` | Lógica pura de las teorías: uniformidad, jugadas y prueba histórica |
 | `public/theme-init.js` | Tema guardado, antes de pintar |
 
 ## Puntos a tener en cuenta
