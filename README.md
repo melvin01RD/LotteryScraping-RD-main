@@ -81,6 +81,8 @@ En macOS, AirPlay suele ocupar el 5000: cambia `PORT` en `backend/.env` y `FLASK
 |---|---|
 | `GET /api/results/today` | Resultados de hoy en hora dominicana, `refresh_status` y `last_updated`. Sin resultados incluye `latest_date`. Se cachea 30 s en el CDN |
 | `GET /api/results/date/AAAA-MM-DD` | Resultados de una fecha; 404 si no hay |
+| `GET /api/results/search?numbers=22,15` | Quinielas (sin la Loto) que tienen todos los números (de 1 a 3, de 00 a 99), del más reciente al más antiguo. Incluye `total`, `from`, `to` y un máximo de 50 filas; 400 si no son válidos |
+| `GET /api/stats/numbers?days=30` | Veces que salió cada número de 00 a 99 en las quinielas (sin la Loto) de los últimos días (de 1 a 365, 30 por defecto), con `from`, `to` y `total_draws`. No cuenta el `extra`; 400 si `days` no es válido |
 | `GET /api/results/config` | Rango de fechas permitido |
 | `GET /health`, `GET /ready` | Proceso activo y base disponible |
 | `GET /api/loto/draws` | Sorteos de la Loto guardados |

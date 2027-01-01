@@ -101,3 +101,47 @@ describe('GET /api/results/date/:date', () => {
         expect(mockGet).not.toHaveBeenCalled();
     });
 });
+
+describe.each([
+    ['/api/results/search?numbers=22,15', '/api/results/search?numbers=22%2C15', 'invalid_numbers',
+        ['', '?numbers=', '?numbers=100', '?numbers=1,2,3,4', '?numbers=-1', '?numbers=a', '?numbers=1,', '?numbers=1&numbers=2', '?numbers=1%0A']],
+    ['/api/stats/numbers?days=30', '/api/stats/numbers?days=30', 'invalid_days',
+        ['?days=', '?days=-1', '?days=abc', '?days=1000', '?days=1.5', '?days=1&days=2']],
+])('GET %s', (route, upstream, code, invalid) => {
+    const base = route.split('?')[0];
+
+    test('reenvía la consulta a Flask y devuelve su respuesta', async () => {
+        mockGet.mockResolvedValueOnce({ data: { total: 7 } });
+        const res = await request.get(route);
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ total: 7 });
+        expect(mockGet.mock.calls[0][0].endsWith(upstream)).toBe(true);
+    });
+
+    test.each(invalid)('rechaza "%s" con 400 sin llamar a Flask', async query => {
+        const res = await request.get(base + query);
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe(code);
+        expect(mockGet).not.toHaveBeenCalled();
+    });
+
+    test.each([400, 503])('conserva el %i de Flask', async status => {
+        mockGet.mockRejectedValueOnce(Object.assign(new Error('interno'), { response: { status, data: { error: 'motivo' } } }));
+        const res = await request.get(route);
+        expect(res.status).toBe(status);
+        expect(res.body).toEqual({ error: 'motivo' });
+    });
+
+    test('Flask no responde a tiempo → 503 sin detalles internos', async () => {
+        mockGet.mockRejectedValueOnce(Object.assign(new Error('timeout http://interno:5000'), { code: 'ECONNABORTED' }));
+        const res = await request.get(route);
+        expect(res.status).toBe(503);
+        expect(res.text).not.toContain('interno');
+    });
+});
+
+test('/api/stats/numbers usa 30 días por defecto', async () => {
+    mockGet.mockResolvedValueOnce({ data: {} });
+    await request.get('/api/stats/numbers');
+    expect(mockGet.mock.calls[0][0]).toMatch(/days=30$/);
+});

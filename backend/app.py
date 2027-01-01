@@ -4,6 +4,7 @@ from flask_cors import CORS
 import os
 import hmac
 import logging
+import re
 from urllib.parse import unquote
 import result_scope
 from result_scope import ACTIVE_DRAWS, RESULTS_COUNTRY, allowed_date, bounds, default_date
@@ -12,6 +13,8 @@ from db import (
     limit_statement_time,
     get_results_by_date,
     get_latest_date,
+    get_number_stats,
+    search_draws,
     shared_connection,
     archive_and_cleanup,
 )
@@ -158,6 +161,37 @@ def results_today(local_day=None):
         return jsonify(payload)
     except Exception:
         return jsonify({"error": "database_unavailable", "date": today_str}), 503
+
+
+# ============================================================
+# ENDPOINTS: Estadísticas y búsqueda de números (solo lectura)
+# ============================================================
+
+@app.route('/api/stats/numbers')
+def number_stats():
+    """GET /api/stats/numbers?days=30 — de 1 a 365 días, hoy incluido."""
+    value = request.args.get('days', '30')
+    if not re.fullmatch('[0-9]{1,3}', value) or not 1 <= int(value) <= 365:
+        return jsonify({'error': 'invalid_days'}), 400
+    try:
+        return jsonify({'days': int(value), **get_number_stats(int(value))})
+    except Exception:
+        logging.warning('number_stats_unavailable')
+        return jsonify({'error': 'database_unavailable'}), 503
+
+
+@app.route('/api/results/search')
+def results_search():
+    """GET /api/results/search?numbers=22,15 — de 1 a 3 números de 00 a 99."""
+    value = request.args.get('numbers', '')
+    if not re.fullmatch('[0-9]{1,2}(,[0-9]{1,2}){0,2}', value):
+        return jsonify({'error': 'invalid_numbers'}), 400
+    numbers = list(dict.fromkeys(int(n) for n in value.split(',')))
+    try:
+        return jsonify({'numbers': [f'{n:02d}' for n in numbers], **search_draws(numbers)})
+    except Exception:
+        logging.warning('results_search_unavailable')
+        return jsonify({'error': 'database_unavailable'}), 503
 
 
 # ============================================================

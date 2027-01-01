@@ -125,6 +125,30 @@ app.get('/api/results/date/:date', async (req, res) => {
     }
 });
 
+app.get('/api/results/search', async (req, res) => {
+    const { numbers } = req.query;
+    if (typeof numbers !== 'string' || !/^\d{1,2}(,\d{1,2}){0,2}$/.test(numbers)) {
+        return res.status(400).json({ error: 'invalid_numbers', message: 'Indica de 1 a 3 números de 00 a 99' });
+    }
+    try {
+        res.json((await fromFlask(`/api/results/search?numbers=${encodeURIComponent(numbers)}`)).data);
+    } catch (error) {
+        sendResultsError(res, error, 'Búsqueda no disponible');
+    }
+});
+
+app.get('/api/stats/numbers', async (req, res) => {
+    const { days = '30' } = req.query;
+    if (typeof days !== 'string' || !/^\d{1,3}$/.test(days)) {
+        return res.status(400).json({ error: 'invalid_days', message: 'Indica de 1 a 365 días' });
+    }
+    try {
+        res.json((await fromFlask(`/api/stats/numbers?days=${days}`)).data);
+    } catch (error) {
+        sendResultsError(res, error, 'Estadísticas no disponibles');
+    }
+});
+
 // ── Sorteos de la Loto ──────────────────────────────────────────
 
 async function forwardLoto(res, call) {
