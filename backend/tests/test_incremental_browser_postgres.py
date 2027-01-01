@@ -39,6 +39,8 @@ def test_automatic_refresh_renders_new_docker_result_without_losing_previous(pop
             page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
             api.expect(page.locator('[data-draw-id="9"]')).to_contain_text('00')
             api.expect(page.locator('[data-draw-id="1"]')).to_contain_text('Aún sin publicar')
+            # Respuesta real de Flask: la fecha elegida no se repite en la tarjeta.
+            api.expect(page.locator('[data-draw-id="9"] .fecha-badge')).to_have_count(0)
 
             new = event(2, first='04')
             new['data']['lottery'] = {'id': 27, 'slug': 'la-primera', 'company': 'La Primera', 'country': 'DO'}

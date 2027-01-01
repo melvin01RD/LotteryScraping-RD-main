@@ -212,8 +212,12 @@ def loto_write_error():
 
 @app.route('/api/loto/draws')
 def loto_draws():
+    """Todos los sorteos, o solo los últimos con ?limit=1."""
+    limit = request.args.get('limit')
+    if limit is not None and (not re.fullmatch('[0-9]{1,4}', limit) or int(limit) < 1):
+        return jsonify({'error': 'invalid_limit'}), 400
     try:
-        return jsonify({'draws': loto.list_draws()})
+        return jsonify({'draws': loto.list_draws(int(limit) if limit else None)})
     except Exception:
         logging.warning('loto_draws_unavailable')
         return jsonify({'error': 'database_unavailable'}), 503

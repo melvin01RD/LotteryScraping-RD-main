@@ -9,8 +9,11 @@
   --text-primary:  #f1f5f9;
   --text-secondary:#94a3b8;
   --gold:          #f59e0b;
+  --gold-text:     #f59e0b;  /* el dorado cuando es texto o icono */
   --gold-light:    #fcd34d;
   --border-color:  #334155;
+  --ball:          2.6rem;
+  --ball-gap:      0.5rem;
   --error-color:   #f87171;
   --loading-color: #475569;
   --shadow:        0 4px 24px rgba(0, 0, 0, 0.35);
@@ -45,14 +48,11 @@ body.light-mode {
   --bg-secondary:  #ffffff;
   --bg-card:       #ffffff;
   --text-primary:  #0f172a;
-  --text-secondary:#64748b;
+  --text-secondary:#475569;
+  --gold-text:     #9a4a00;
   --border-color:  #e2e8f0;
   --shadow:        0 4px 20px rgba(0, 0, 0, 0.08);
   --shadow-hover:  0 10px 32px rgba(0, 0, 0, 0.14);
-}
-
-body.light-mode .premio-item {
-  background: rgba(0, 0, 0, 0.025);
 }
 
 /* ================================================
@@ -68,7 +68,7 @@ body.light-mode .premio-item {
 .brand-custom {
   font-weight: 800;
   font-size: 1.15rem;
-  color: var(--gold) !important;
+  color: var(--gold-text) !important;
   text-decoration: none;
   letter-spacing: -0.01em;
   transition: opacity 0.2s;
@@ -135,18 +135,10 @@ body.light-mode .premio-item {
 /* Anúnciate link — discreto */
 .nav-link-advertise {
   font-size: 0.83rem !important;
-  opacity: 0.75;
-  transition: opacity 0.2s !important;
-}
-
-.nav-link-advertise:hover,
-.nav-link-advertise:focus {
-  opacity: 1 !important;
 }
 
 .nav-link-advertise.active-page {
-  opacity: 1;
-  color: var(--gold) !important;
+  color: var(--gold-text) !important;
 }
 
 /* Consultar link */
@@ -167,7 +159,7 @@ body.light-mode .premio-item {
 /* Toggle button */
 .btn-toggle-mode {
   border: 1px solid var(--border-color);
-  color: var(--gold);
+  color: var(--gold-text);
   background: transparent;
   border-radius: 8px;
   width: 36px;
@@ -181,7 +173,6 @@ body.light-mode .premio-item {
 
 .btn-toggle-mode:hover {
   background-color: var(--border-color);
-  color: var(--gold-light);
   border-color: var(--border-color);
 }
 
@@ -238,13 +229,55 @@ body.light-mode .premio-item {
     border-color 0.3s ease;
 }
 
-.draw-name { font-size: 1.05rem; font-weight: 700; color: var(--text-primary); margin: 0 0 .6rem; }
-.draw-status, .draw-meta, .draw-message { color: var(--text-secondary); font-size: .9rem; }
+/* Una fila por sorteo: nombre y estado a la izquierda, números a la derecha.
+   La altura mínima es la misma con números, sin ellos y mientras carga. */
+.draw-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  min-height: 5.25rem;
+  padding: 0.5rem 0;
+}
+
+.draw-row + .draw-row { border-top: 1px solid var(--border-color); }
+.draw-info { flex: 1 1 0; min-width: 0; }
+.draw-info p { margin: 0.15rem 0 0; font-size: 0.85rem; }
+.draw-name { font-size: 1rem; font-weight: 700; color: var(--text-primary); margin: 0; }
+
+/* Bolas de espera */
+[aria-busy="true"] .loto-balls:empty {
+  width: calc(3 * var(--ball) + 2 * var(--ball-gap));
+  height: calc(var(--ball) + 1.15rem);
+  background: radial-gradient(circle closest-side, var(--border-color) 98%, transparent) 0 100% / calc(var(--ball) + var(--ball-gap)) var(--ball) repeat-x;
+}
+
+[aria-busy="true"] #loto-numeros:empty {
+  width: calc(6 * var(--ball) + 5 * var(--ball-gap));
+  height: var(--ball);
+}
+
+[aria-busy="true"] #loto-extras:empty { width: calc(2 * var(--ball) + var(--ball-gap)); }
+
+.loto-latest-balls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 1.25rem;
+  min-height: calc(var(--ball) + 1.15rem);
+  margin-top: 0.5rem;
+}
+
+.loto-latest { padding: 0.5rem 0; }
+#loto-fecha { margin: 0.15rem 0 0; }
+.loto-latest a { color: var(--gold-text); font-weight: 600; }
+.draw-status, .draw-meta { color: var(--text-secondary); font-size: .9rem; }
 .draw-meta { margin: .75rem 0 0; overflow-wrap: anywhere; }
-.loto-balls { flex-wrap: wrap; }
+/* Hora de consulta y de sincronización: ocupa dos líneas en móvil. */
+#interface-updated { min-height: 1.6em; }
+@media (max-width: 767px) { #interface-updated { min-height: 3.2em; } }
 .date-picker-inner { flex-wrap: wrap; justify-content: center; }
 .date-input { min-width: 0; }
-@media (max-width: 420px) { .card-header-custom, .card-body-custom { padding: 1rem; } .loto-ball { width: 2.5rem; height: 2.5rem; } }
 
 .lottery-card:hover {
   transform: translateY(-5px);
@@ -254,117 +287,28 @@ body.light-mode .premio-item {
 /* Card header with gradient */
 .card-header-custom {
   background: linear-gradient(135deg, var(--gc1, #3b82f6), var(--gc2, #1d4ed8));
-  padding: 1.25rem 1.5rem;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
+  padding: 0.75rem 1.5rem;
   flex-shrink: 0;
-}
-
-.card-icon {
-  font-size: 1.85rem;
-  line-height: 1;
-  flex-shrink: 0;
-  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.3));
 }
 
 .card-name {
   font-size: 1.05rem;
   font-weight: 700;
+  margin: 0;
   color: #ffffff;
   letter-spacing: 0.01em;
 }
 
 /* Card body */
 .card-body-custom {
-  padding: 1.25rem 1.5rem 1.5rem;
+  padding: 0.5rem 1.5rem;
   flex: 1;
-}
-
-.fecha-badge {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  color: var(--text-secondary);
-  font-size: 0.82rem;
-  margin-bottom: 1.1rem;
-  padding-bottom: 0.85rem;
-  border-bottom: 1px solid var(--border-color);
-  transition: border-color 0.3s ease;
-}
-
-.fecha-badge i {
-  color: var(--gold);
-  font-size: 0.78rem;
-}
-
-/* Premios */
-.premios-container {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  justify-content: center;
 }
 
-.premio-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 10px;
-  padding: 0.65rem 1rem;
-  border: 1px solid var(--border-color);
-  transition: background-color 0.3s ease, border-color 0.3s ease;
-}
-
-.premio-label {
-  font-size: 0.72rem;
-  color: var(--text-secondary);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-}
-
-/* Número ganador — el protagonista */
-.premio-numero {
-  font-size: 2.1rem;
-  font-weight: 900;
-  color: var(--gold);
-  letter-spacing: 0.04em;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  transition: color 0.3s ease;
-}
-
-/* Estado: cargando — skeleton shimmer */
-.premio-numero.loading {
-  color: transparent !important;
-  background: linear-gradient(
-    90deg,
-    var(--bg-secondary) 25%,
-    var(--border-color) 50%,
-    var(--bg-secondary) 75%
-  );
-  background-size: 200% 100%;
-  animation: skeleton-sweep 1.4s ease-in-out infinite;
-  border-radius: 8px;
-  min-width: 88px;
-  height: 2rem;
-  display: inline-block;
-  vertical-align: middle;
-}
-
-@keyframes skeleton-sweep {
-  0%   { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
-/* Estado: error */
-.premio-numero.error {
-  color: var(--error-color);
-  font-size: 0.82rem;
-  font-weight: 600;
-  letter-spacing: 0;
-}
+.fecha-badge { color: var(--text-secondary); }
 
 /* ================================================
    FOOTER
@@ -379,7 +323,7 @@ footer {
 .footer-brand {
   font-weight: 700;
   font-size: 0.95rem;
-  color: var(--gold);
+  color: var(--gold-text);
 }
 
 .footer-heading {
@@ -403,7 +347,7 @@ footer {
 }
 
 .footer-text a:hover {
-  color: var(--gold);
+  color: var(--gold-text);
 }
 
 .footer-divider {
@@ -439,24 +383,8 @@ footer {
 
 /* Chevron icons in footer links */
 .footer-chevron {
-  color: var(--gold);
+  color: var(--gold-text);
   font-size: 0.65rem;
-}
-
-/* ================================================
-   CARD BADGE (Hoy / fecha anterior)
-================================================ */
-.card-badge {
-  display: inline-flex;
-  align-items: center;
-  font-size: 0.68rem;
-  font-weight: 600;
-  padding: 0.18rem 0.5rem;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.18);
-  color: #ffffff;
-  white-space: nowrap;
-  letter-spacing: 0.02em;
 }
 
 /* ================================================
@@ -524,7 +452,7 @@ footer {
 .stats-tab {
   background: var(--border-color);
   border: none;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-size: 0.83rem;
   font-weight: 600;
   padding: 0.42rem 0.9rem;
@@ -586,7 +514,7 @@ footer {
 .freq-num {
   font-size: 1.1rem;
   font-weight: 900;
-  color: var(--gold);
+  color: var(--gold-text);
   font-variant-numeric: tabular-nums;
   min-width: 34px;
   text-align: center;
@@ -624,7 +552,7 @@ footer {
 }
 
 .anteriores-picker > i {
-  color: var(--gold);
+  color: var(--gold-text);
 }
 
 .anteriores-resultados {
@@ -664,7 +592,7 @@ footer {
 
 .ant-num {
   font-weight: 900;
-  color: var(--gold);
+  color: var(--gold-text);
   font-size: 1.1rem;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
@@ -694,7 +622,7 @@ footer {
 }
 
 .date-picker-inner > i {
-  color: var(--gold);
+  color: var(--gold-text);
   font-size: 0.88rem;
   flex-shrink: 0;
 }
@@ -722,7 +650,7 @@ body.light-mode .date-input::-webkit-calendar-picker-indicator {
 .btn-hoy {
   background: var(--border-color);
   border: none;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-size: 0.75rem;
   font-weight: 600;
   border-radius: 6px;
@@ -780,7 +708,7 @@ body.light-mode .date-input::-webkit-calendar-picker-indicator {
   text-align: center;
   font-size: 1.8rem;
   font-weight: 900;
-  color: var(--gold);
+  color: var(--gold-text);
   background: var(--bg-card);
   border: 2px solid var(--border-color);
   border-radius: 12px;
@@ -795,7 +723,7 @@ body.light-mode .date-input::-webkit-calendar-picker-indicator {
 }
 
 .numero-input::placeholder {
-  color: var(--loading-color);
+  color: var(--text-secondary);
   font-weight: 400;
   font-size: 1.4rem;
 }
@@ -869,7 +797,7 @@ body.light-mode .date-input::-webkit-calendar-picker-indicator {
 .match-numero {
   font-size: 1.2rem;
   font-weight: 900;
-  color: var(--gold);
+  color: var(--gold-text);
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
 }
@@ -901,7 +829,7 @@ body.light-mode .date-input::-webkit-calendar-picker-indicator {
 body.light-mode .global-error {
   background: rgba(220, 38, 38, 0.06);
   border-color: rgba(220, 38, 38, 0.2);
-  color: #dc2626;
+  color: #b91c1c;
 }
 
 /* Aviso informativo: sin resultados no es un error */
@@ -919,35 +847,41 @@ body.light-mode .global-error.global-notice {
 /* ================================================
    LOTO – SUPER LOTO MÁS
 ================================================ */
-.loto-schedule-badge {
-  font-size: 0.7rem;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
-  border-radius: 999px;
-  padding: 0.2rem 0.6rem;
-  margin-left: 0.5rem;
-  white-space: nowrap;
-  letter-spacing: 0.01em;
-}
-
 .loto-balls {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  padding-top: 0.75rem;
+  flex-shrink: 0;
+  gap: var(--ball-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ball-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.ball-label {
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.15rem;
+  white-space: nowrap;
 }
 
 .loto-ball {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.6rem;
-  height: 2.6rem;
+  width: var(--ball);
+  height: var(--ball);
   border-radius: 50%;
   font-size: 0.95rem;
   font-weight: 700;
-  background: linear-gradient(135deg, #f59e0b, #b45309);
+  background: linear-gradient(135deg, #b45309, #92400e);
   color: #fff;
   box-shadow: 0 2px 8px rgba(180, 83, 9, 0.4);
   transition: transform 0.15s ease;
@@ -958,7 +892,7 @@ body.light-mode .global-error.global-notice {
 }
 
 .loto-ball-extra {
-  background: linear-gradient(135deg, #6366f1, #4338ca);
+  background: linear-gradient(135deg, #4f46e5, #4338ca);
   box-shadow: 0 2px 8px rgba(99, 102, 241, 0.4);
 }
 
@@ -983,16 +917,19 @@ body.light-mode .global-error.global-notice {
   }
 
   .card-header-custom {
-    padding: 1rem 1.25rem;
+    padding: 0.5rem 1rem;
   }
 
   .card-body-custom {
-    padding: 1rem 1.25rem 1.25rem;
+    padding: 0.15rem 1rem;
   }
 
-  .premio-numero {
-    font-size: 1.75rem;
+  .draw-row {
+    min-height: 4.55rem;
+    padding: 0.35rem 0;
   }
+
+
 }
 
 /* ================================================
@@ -1010,16 +947,20 @@ body {
 }
 
 /* El encabezado fijo no debe tapar el destino de un enlace */
-[data-draw-id],
+.main-content [id^="card-"],
 .stats-panel,
 .consultar-section {
   scroll-margin-top: 5.5rem;
 }
 
-/* El botón flotante taparía Consultar, que en móvil ocupa todo el ancho */
+/* En móvil el botón de actualizar va junto a Ayer y Hoy: flotando taparía números y Consultar */
 @media (max-width: 767px) {
-  .btn-refresh.sobre-formulario {
-    visibility: hidden;
+  .btn-refresh {
+    position: static;
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    box-shadow: none;
   }
 
   .consultar-inputs input {

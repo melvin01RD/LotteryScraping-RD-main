@@ -92,6 +92,8 @@ def test_search_needs_every_number_and_orders_by_date(web, rows):
     assert web.get(SEARCH + '?numbers=0').json['total'] == 1
     empty = web.get(SEARCH + '?numbers=98').json
     assert (empty['total'], empty['results']) == (0, [])
+    # 3 insertados dentro del período y 2 de `populated`, en 5 días distintos.
+    assert all((d['searched_draws'], d['searched_days']) == (5, 5) for d in (data, empty))
 
 
 def test_loto_is_active_but_excluded_from_stats_and_search(web, rows):
@@ -104,6 +106,7 @@ def test_loto_is_active_but_excluded_from_stats_and_search(web, rows):
     found = web.get(SEARCH + '?numbers=31').json
     assert (found['total'], [r['lottery_id'] for r in found['results']]) == (1, ['1'])
     assert web.get(SEARCH + '?numbers=32').json['total'] == 0
+    assert (found['searched_draws'], found['searched_days']) == (3, 2)  # Dos sorteos el mismo día.
 
 
 def test_search_returns_fifty_rows_with_the_real_total(web, rows):

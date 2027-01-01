@@ -98,7 +98,8 @@ def get_results_by_date(date_str: str):
                 ORDER BY lottery_id, draw_name
             """, (date_str, list(ACTIVE_DRAWS), list(ACTIVE_DRAWS.values())))
             rows = cur.fetchall()
-            return [dict(r) for r in rows]
+            # Flask escribiría un date como "Fri, 01 Jan 2027 00:00:00 GMT".
+            return [{**r, 'draw_date': r['draw_date'].isoformat()} for r in rows]
 
 
 def get_latest_date():
@@ -226,23 +227,29 @@ def get_number_stats(days: int):
 def search_draws(numbers: list, limit: int = 50):
     """Quinielas públicas que tienen todos los números, del más reciente al más antiguo."""
     minimum, maximum = bounds()
-    with reading() as conn, conn.cursor() as cur:
-        limit_statement_time(cur)
-        cur.execute(f"""
-            SELECT lottery_id, draw_name, draw_date, numbers, extra, count(*) OVER () AS total
-            FROM {public_table()}
+    # Lo mismo que se busca es lo que se declara como revisado.
+    source = f"""FROM {public_table()}
             WHERE draw_date BETWEEN %s AND %s
               AND (lottery_id, draw_name) IN (SELECT * FROM unnest(%s::text[], %s::text[]))
-              AND numbers @> %s::jsonb
+              AND jsonb_typeof(numbers) = 'array' AND numbers <> '[]'::jsonb"""
+    scope = (minimum, maximum, list(QUINIELA_DRAWS), list(QUINIELA_DRAWS.values()))
+    with reading() as conn, conn.cursor() as cur:
+        limit_statement_time(cur)
+        cur.execute(f'SELECT count(*) AS draws, count(DISTINCT draw_date) AS days {source}', scope)
+        searched = cur.fetchone()
+        cur.execute(f"""
+            SELECT lottery_id, draw_name, draw_date, numbers, extra, count(*) OVER () AS total
+            {source} AND numbers @> %s::jsonb
             ORDER BY draw_date DESC, lottery_id, draw_name
             LIMIT %s
-        """, (minimum, maximum, list(QUINIELA_DRAWS), list(QUINIELA_DRAWS.values()), json.dumps(numbers), limit))
+        """, (*scope, json.dumps(numbers), limit))
         rows = [dict(r) for r in cur.fetchall()]
     total = rows[0]['total'] if rows else 0
     for row in rows:
         del row['total']
         row['draw_date'] = row['draw_date'].isoformat()
-    return {'from': minimum.isoformat(), 'to': maximum.isoformat(), 'total': total, 'limit': limit, 'results': rows}
+    return {'from': minimum.isoformat(), 'to': maximum.isoformat(), 'total': total, 'limit': limit,
+            'searched_draws': searched['draws'], 'searched_days': searched['days'], 'results': rows}
 
 
 def date_exists_in_db(date_str: str) -> bool:
