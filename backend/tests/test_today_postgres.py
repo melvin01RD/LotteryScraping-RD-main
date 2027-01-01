@@ -26,6 +26,13 @@ def test_today_opens_and_closes_a_single_connection(populated, monkeypatch, day,
     assert len(opened) == 1 and opened[0].closed
 
 
+@pytest.mark.parametrize('path,day', [('today', '2027-01-01'), ('date/2027-01-01', '2027-01-01'), ('date/2026-12-31', '2026-12-31')])
+def test_draw_date_is_iso(populated, monkeypatch, path, day):
+    monkeypatch.setattr(app, 'get_results_by_date', db.get_results_by_date)
+    results = app.app.test_client().get('/api/results/' + path).json['results']
+    assert [row['draw_date'] for row in results] == [day]
+
+
 def test_failed_read_does_not_poison_the_shared_connection(populated):
     with db.shared_connection():
         with pytest.raises(psycopg2.Error):

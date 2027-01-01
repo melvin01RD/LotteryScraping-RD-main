@@ -96,6 +96,11 @@
                 </a>
               </li>
               <li>
+                <a class="dropdown-item nav-scroll" href="#" data-target="card-lotedom">
+                  <span class="drop-icon">🎲</span> LoteDom
+                </a>
+              </li>
+              <li>
                 <a class="dropdown-item nav-scroll" href="#" data-target="card-primera">
                   <span class="drop-icon">⭐</span> La Primera
                 </a>
@@ -173,12 +178,12 @@
       </div>
 
       <div id="tab-calientes" class="stats-pane">
-        <p class="stats-note">Los 10 números que más salieron en los últimos 30 días.</p>
+        <p class="stats-note">Los 10 números que más aparecen en los sorteos guardados de los últimos 30 días.</p>
         <div id="calientes-content"></div>
       </div>
 
       <div id="tab-frios" class="stats-pane" hidden>
-        <p class="stats-note">Los 10 números que menos salieron en los últimos 30 días.</p>
+        <p class="stats-note">Los 10 números que menos aparecen en los sorteos guardados de los últimos 30 días. Faltan fechas.</p>
         <div id="frios-content"></div>
       </div>
 
@@ -208,9 +213,11 @@
           <button id="btn-siguiente" class="btn-hoy" aria-label="Día siguiente">›</button>
           <button id="btn-ayer" class="btn-hoy">Ayer</button>
           <button id="btn-hoy" class="btn-hoy">Hoy</button>
+          <!-- Flotante en escritorio; en móvil se queda aquí para no tapar números -->
+          <button id="btn-refresh" class="btn-refresh" title="Actualizar resultados" aria-label="Actualizar resultados"><i class="fas fa-sync-alt"></i></button>
         </div>
       </div>
-      <p id="interface-updated" class="draw-meta" aria-live="polite"></p>
+      <p id="interface-updated" class="draw-meta" aria-live="polite">Cargando resultados…</p>
 
     </div>
   </section>
@@ -222,192 +229,121 @@
 
   <!-- ===================== CARDS ===================== -->
   <main class="container main-content" role="main">
-    <div class="row g-4">
+    <div class="row g-3 g-md-4" aria-busy="true">
 
-      <!-- Lotería Nacional -->
-      <div class="col-md-6" id="card-nacional">
-        <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #1d4ed8; --gc2: #1d4ed8;">
-            <span class="card-icon">🏆</span>
-            <span class="card-name">Lotería Nacional</span>
-            <span id="badge-nacional" class="card-badge ms-auto"></span>
-          </div>
-          <div class="card-body-custom">
-            <div class="fecha-badge">
-              <i class="fas fa-calendar-alt"></i>
-              <span id="fecha-nacional">Cargando...</span>
-            </div>
-            <div class="premios-container">
-              <div class="premio-item">
-                <span class="premio-label">1er Premio</span>
-                <span class="premio-numero loading" id="primer-nacional">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">2do Premio</span>
-                <span class="premio-numero loading" id="segundo-nacional">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">3er Premio</span>
-                <span class="premio-numero loading" id="tercer-nacional">...</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Leidsa -->
-      <div class="col-md-6" id="card-leidsa">
-        <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #15803d; --gc2: #15803d;">
-            <span class="card-icon">🎰</span>
-            <span class="card-name">Leidsa</span>
-            <span id="badge-leidsa" class="card-badge ms-auto"></span>
-          </div>
-          <div class="card-body-custom">
-            <div class="fecha-badge">
-              <i class="fas fa-calendar-alt"></i>
-              <span id="fecha-leidsa">Cargando...</span>
-            </div>
-            <div class="premios-container">
-              <div class="premio-item">
-                <span class="premio-label">1er Premio</span>
-                <span class="premio-numero loading" id="primer-leidsa">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">2do Premio</span>
-                <span class="premio-numero loading" id="segundo-leidsa">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">3er Premio</span>
-                <span class="premio-numero loading" id="tercer-leidsa">...</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Loteka -->
-      <div class="col-md-6" id="card-loteka">
-        <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #c2410c; --gc2: #c2410c;">
-            <span class="card-icon">🎯</span>
-            <span class="card-name">Loteka</span>
-            <span id="badge-loteka" class="card-badge ms-auto"></span>
-          </div>
-          <div class="card-body-custom">
-            <div class="fecha-badge">
-              <i class="fas fa-calendar-alt"></i>
-              <span id="fecha-loteka">Cargando...</span>
-            </div>
-            <div class="premios-container">
-              <div class="premio-item">
-                <span class="premio-label">1er Premio</span>
-                <span class="premio-numero loading" id="primer-loteka">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">2do Premio</span>
-                <span class="premio-numero loading" id="segundo-loteka">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">3er Premio</span>
-                <span class="premio-numero loading" id="tercer-loteka">...</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Lotería Real -->
-      <div class="col-md-6" id="card-real">
-        <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #b91c1c; --gc2: #b91c1c;">
-            <span class="card-icon">👑</span>
-            <span class="card-name">Lotería Real</span>
-            <span id="badge-real" class="card-badge ms-auto"></span>
-          </div>
-          <div class="card-body-custom">
-            <div class="fecha-badge">
-              <i class="fas fa-calendar-alt"></i>
-              <span id="fecha-real">Cargando...</span>
-            </div>
-            <div class="premios-container">
-              <div class="premio-item">
-                <span class="premio-label">1er Premio</span>
-                <span class="premio-numero loading" id="primer-real">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">2do Premio</span>
-                <span class="premio-numero loading" id="segundo-real">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">3er Premio</span>
-                <span class="premio-numero loading" id="tercer-real">...</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- La Suerte -->
-      <div class="col-md-6" id="card-suerte">
-        <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #7e22ce; --gc2: #7e22ce;">
-            <span class="card-icon">🍀</span>
-            <span class="card-name">La Suerte Dominicana</span>
-            <span id="badge-suerte" class="card-badge ms-auto"></span>
-          </div>
-          <div class="card-body-custom">
-            <div class="fecha-badge">
-              <i class="fas fa-calendar-alt"></i>
-              <span id="fecha-suerte">Cargando...</span>
-            </div>
-            <div class="premios-container">
-              <div class="premio-item">
-                <span class="premio-label">1er Premio</span>
-                <span class="premio-numero loading" id="primer-suerte">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">2do Premio</span>
-                <span class="premio-numero loading" id="segundo-suerte">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">3er Premio</span>
-                <span class="premio-numero loading" id="tercer-suerte">...</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- La Primera -->
+      <!-- app.js rellena cada fila [data-draw-id]. Mientras carga, .loto-balls vacía muestra bolas de espera. -->
       <div class="col-md-6" id="card-primera">
-        <div class="lottery-card">
-          <div class="card-header-custom" style="--gc1: #0f766e; --gc2: #0f766e;">
-            <span class="card-icon">⭐</span>
-            <span class="card-name">La Primera</span>
-            <span id="badge-primera" class="card-badge ms-auto"></span>
-          </div>
+        <article class="lottery-card">
+          <div class="card-header-custom" style="--gc1: #0f766e; --gc2: #0f766e;"><h2 class="card-name">La Primera</h2></div>
           <div class="card-body-custom">
-            <div class="fecha-badge">
-              <i class="fas fa-calendar-alt"></i>
-              <span id="fecha-primera">Cargando...</span>
+            <div class="draw-row" data-draw-id="1">
+              <div class="draw-info"><h3 class="draw-name">La Primera Día</h3></div>
+              <ol class="loto-balls" role="list"></ol>
             </div>
-            <div class="premios-container">
-              <div class="premio-item">
-                <span class="premio-label">1er Premio</span>
-                <span class="premio-numero loading" id="primer-primera">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">2do Premio</span>
-                <span class="premio-numero loading" id="segundo-primera">...</span>
-              </div>
-              <div class="premio-item">
-                <span class="premio-label">3er Premio</span>
-                <span class="premio-numero loading" id="tercer-primera">...</span>
-              </div>
+            <div class="draw-row" data-draw-id="16">
+              <div class="draw-info"><h3 class="draw-name">Primera Noche</h3></div>
+              <ol class="loto-balls" role="list"></ol>
             </div>
           </div>
-        </div>
+        </article>
+      </div>
+
+      <div class="col-md-6" id="card-suerte">
+        <article class="lottery-card">
+          <div class="card-header-custom" style="--gc1: #7e22ce; --gc2: #7e22ce;"><h2 class="card-name">La Suerte Dominicana</h2></div>
+          <div class="card-body-custom">
+            <div class="draw-row" data-draw-id="3">
+              <div class="draw-info"><h3 class="draw-name">La Suerte 12:30</h3></div>
+              <ol class="loto-balls" role="list"></ol>
+            </div>
+            <div class="draw-row" data-draw-id="10">
+              <div class="draw-info"><h3 class="draw-name">La Suerte 18:00</h3></div>
+              <ol class="loto-balls" role="list"></ol>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="col-md-6" id="card-nacional">
+        <article class="lottery-card">
+          <div class="card-header-custom" style="--gc1: #1d4ed8; --gc2: #1d4ed8;"><h2 class="card-name">Lotería Nacional</h2></div>
+          <div class="card-body-custom">
+            <div class="draw-row" data-draw-id="9">
+              <div class="draw-info"><h3 class="draw-name">Gana Más</h3></div>
+              <ol class="loto-balls" role="list"></ol>
+            </div>
+            <div class="draw-row" data-draw-id="13">
+              <div class="draw-info"><h3 class="draw-name">Lotería Nacional</h3></div>
+              <ol class="loto-balls" role="list"></ol>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="col-md-6" id="card-real">
+        <article class="lottery-card">
+          <div class="card-header-custom" style="--gc1: #b91c1c; --gc2: #b91c1c;"><h2 class="card-name">Lotería Real</h2></div>
+          <div class="card-body-custom">
+            <div class="draw-row" data-draw-id="5">
+              <div class="draw-info"><h3 class="draw-name">Quiniela Real</h3></div>
+              <ol class="loto-balls" role="list"></ol>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="col-md-6" id="card-lotedom">
+        <article class="lottery-card">
+          <div class="card-header-custom" style="--gc1: #b45309; --gc2: #b45309;"><h2 class="card-name">LoteDom</h2></div>
+          <div class="card-body-custom">
+            <div class="draw-row" data-draw-id="7">
+              <div class="draw-info"><h3 class="draw-name">Quiniela LoteDom</h3></div>
+              <ol class="loto-balls" role="list"></ol>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="col-md-6" id="card-loteka">
+        <article class="lottery-card">
+          <div class="card-header-custom" style="--gc1: #c2410c; --gc2: #c2410c;"><h2 class="card-name">Loteka</h2></div>
+          <div class="card-body-custom">
+            <div class="draw-row" data-draw-id="12">
+              <div class="draw-info"><h3 class="draw-name">Quiniela Loteka</h3></div>
+              <ol class="loto-balls" role="list"></ol>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="col-md-6" id="card-leidsa">
+        <article class="lottery-card">
+          <div class="card-header-custom" style="--gc1: #15803d; --gc2: #15803d;"><h2 class="card-name">Leidsa</h2></div>
+          <div class="card-body-custom">
+            <div class="draw-row" data-draw-id="15">
+              <div class="draw-info"><h3 class="draw-name">Quiniela Leidsa</h3></div>
+              <ol class="loto-balls" role="list"></ol>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Loto: último sorteo de Mi Loto AI. No usa el ID 19 ni la fecha elegida. -->
+      <div class="col-md-6" id="card-loto-leidsa">
+        <article class="lottery-card">
+          <div class="card-header-custom" style="--gc1: #4338ca; --gc2: #4338ca;"><h2 class="card-name">Loto de Leidsa</h2></div>
+          <div class="card-body-custom">
+            <div id="loto-ultimo" class="loto-latest" aria-busy="true">
+              <h3 class="draw-name">Último sorteo disponible</h3>
+              <p class="draw-status" id="loto-fecha">Cargando…</p>
+              <div class="loto-latest-balls">
+                <ol class="loto-balls" id="loto-numeros" role="list" aria-label="Seis números"></ol>
+                <ol class="loto-balls" id="loto-extras" role="list" aria-label="Más y Súper Más"></ol>
+              </div>
+              <p class="draw-meta">Es siempre el último: no cambia con la fecha elegida arriba. <a href="/pages/mi-loto-ai.html">Ver más en Mi Loto AI</a></p>
+            </div>
+          </div>
+        </article>
       </div>
 
     </div>
@@ -472,11 +408,6 @@
       </p>
     </div>
   </footer>
-
-  <!-- Refresh FAB -->
-  <button id="btn-refresh" class="btn-refresh" title="Actualizar resultados" aria-label="Actualizar resultados">
-    <i class="fas fa-sync-alt"></i>
-  </button>
 
   <!-- Bootstrap JS -->
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>

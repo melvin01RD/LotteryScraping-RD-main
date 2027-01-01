@@ -112,3 +112,20 @@ def test_import_is_repeatable_and_keeps_saved_draws(table, capsys):
     capsys.readouterr()
     assert import_loto.main(['--apply']) == 0
     assert '"inserted": 0' in capsys.readouterr().out
+
+
+def test_limit_returns_the_latest_draws_without_changing_the_normal_response(web, table):
+    older = {**SAVED, 'date': '2026-12-26'}
+    for draw in (SAVED, older):
+        assert web.post(URL, json=draw, headers=HEADERS).status_code == 201
+    assert web.get(URL).json == {'draws': [older, SAVED]}
+    assert web.get(URL + '?limit=1').json == {'draws': [SAVED]}
+    assert web.get(URL + '?limit=9').json == {'draws': [older, SAVED]}
+
+
+@pytest.mark.parametrize('limit', ['', '0', '-1', 'a', '1.5', '99999'])
+def test_invalid_limit(web, limit):
+    with patch('services.loto.list_draws') as read:
+        response = web.get(f'{URL}?limit={limit}')
+    assert (response.status_code, response.json) == (400, {'error': 'invalid_limit'})
+    read.assert_not_called()

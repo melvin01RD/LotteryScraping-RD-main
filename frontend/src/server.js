@@ -151,10 +151,14 @@ app.get('/api/stats/numbers', async (req, res) => {
 
 // ── Sorteos de la Loto ──────────────────────────────────────────
 
-async function forwardLoto(res, call) {
-    res.set('Cache-Control', 'no-store');
+// Por defecto nada se guarda, tampoco los errores; solo el 200 de ?limit=1 lo cambia.
+app.use('/api/loto', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+const LATEST_LOTO_CACHE = 'public, max-age=0, s-maxage=300, stale-while-revalidate=600';
+
+async function forwardLoto(res, call, cache) {
     try {
         const response = await call();
+        if (cache && (response.status || 200) === 200) res.set('Cache-Control', cache);
         res.status(response.status || 200).json(response.data);
     } catch (error) {
         const { status, data } = error.response || {};
@@ -165,7 +169,11 @@ async function forwardLoto(res, call) {
 }
 const lotoOptions = req => ({ timeout: 10000, headers: { 'X-Loto-Key': req.get('x-loto-key') || '' } });
 
-app.get('/api/loto/draws', (req, res) => forwardLoto(res, () => fromFlask('/api/loto/draws')));
+app.get('/api/loto/draws', (req, res) => {
+    const { limit } = req.query;
+    if (limit !== undefined && (typeof limit !== 'string' || !/^\d{1,4}$/.test(limit))) return res.status(400).json({ error: 'invalid_limit' });
+    return forwardLoto(res, () => fromFlask(`/api/loto/draws${limit === undefined ? '' : `?limit=${limit}`}`), limit === '1' ? LATEST_LOTO_CACHE : undefined);
+});
 app.post('/api/loto/draws', express.json({ limit: '4kb' }), (req, res) =>
     forwardLoto(res, () => axios.post(`${FLASK_URL}/api/loto/draws`, req.body ?? null, lotoOptions(req))));
 app.delete('/api/loto/draws/:date', (req, res) => {
@@ -184,7 +192,15 @@ export default app;
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === path.resolve(fileURLToPath(import.meta.url)).toLowerCase();
 if (isMain) {
-    app.listen(PORT, () => {
+    // Express 5 también llama a esta función si listen falla.
+    app.listen(PORT, error => {
+        if (error) {
+            console.error(error.code === 'EADDRINUSE'
+                ? `No se pudo iniciar: el puerto ${PORT} ya está en uso. Detén el otro proceso o cambia PORT en frontend/.env.`
+                : `No se pudo iniciar el servidor en el puerto ${PORT}: ${error.message}`);
+            process.exitCode = 1;
+            return;
+        }
         console.log(`Servidor corriendo en http://localhost:${PORT}`);
     });
 }

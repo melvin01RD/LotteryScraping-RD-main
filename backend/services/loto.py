@@ -53,11 +53,12 @@ def serialize(row):
             'mas': f"{row['mas']:02d}", 'super_mas': f"{row['super_mas']:02d}"}
 
 
-def list_draws():
+def list_draws(limit=None):
+    """Del más antiguo al más reciente. Con `limit`, solo los últimos."""
     with reading() as conn, conn.cursor() as cur:
         limit_statement_time(cur)
-        cur.execute('SELECT draw_date, numbers, mas, super_mas FROM loto_draws ORDER BY draw_date')
-        return [serialize(row) for row in cur.fetchall()]
+        cur.execute('SELECT draw_date, numbers, mas, super_mas FROM loto_draws ORDER BY draw_date DESC LIMIT %s', (limit,))
+        return [serialize(row) for row in reversed(cur.fetchall())]
 
 
 def save_draw(draw, replace=False, source='manual'):

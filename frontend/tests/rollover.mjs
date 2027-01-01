@@ -13,7 +13,7 @@ for (const [start,end] of [['2026-12-31','2027-01-01'],['2027-01-31','2027-02-01
     class Clock extends Date {
       constructor(...args){ super(...(args.length ? args : [now])); }
     }
-    const element=()=>({dataset:{},style:{setProperty(){}},append(){},replaceChildren(){},
+    const element=()=>({dataset:{},style:{setProperty(){}},setAttribute(){},append(){},replaceChildren(){},
       addEventListener(type,fn){this[type]=fn;}});
     const picker=element(),prior=element(),grid=element();
     const nodes={'fecha-picker':picker,'fecha-anteriores':prior};

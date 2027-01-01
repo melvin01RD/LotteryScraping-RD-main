@@ -20,6 +20,8 @@ Navegador ──► Express (frontend/) ──► Flask (backend/) ────�
   contacto con Resend y pone las cabeceras de seguridad. En Vercel también los estáticos pasan por Express.
 - **Mi Loto AI** une el historial publicado en `frontend/public/data/loto-*.json` (desde septiembre de 2023) con
   los sorteos de la tabla `loto_draws`, que tienen prioridad. Sin base de datos sigue funcionando con los archivos.
+- **La portada** agrupa los sorteos por lotería; las tarjetas están en `index.html` y `app.js` las rellena. La de
+  la Loto muestra el sorteo más reciente entre `loto-2026.json` y `/api/loto/draws?limit=1`, sin importar la fecha.
 
 | Ruta | Contenido |
 |---|---|
@@ -57,6 +59,7 @@ npm start
 ```
 
 `npm start` levanta Flask (5000) y Express (3000). Abre <http://localhost:3000> y detén con Ctrl+C.
+Si el puerto de Express está ocupado, `node src/server.js` lo avisa y termina con código 1.
 En macOS, AirPlay suele ocupar el 5000: cambia `PORT` en `backend/.env` y `FLASK_URL` en `frontend/.env`.
 
 ## Variables de entorno
@@ -80,12 +83,12 @@ En macOS, AirPlay suele ocupar el 5000: cambia `PORT` en `backend/.env` y `FLASK
 | Ruta | Respuesta |
 |---|---|
 | `GET /api/results/today` | Resultados de hoy en hora dominicana, `refresh_status` y `last_updated`. Sin resultados incluye `latest_date`. Se cachea 30 s en el CDN |
-| `GET /api/results/date/AAAA-MM-DD` | Resultados de una fecha; 404 si no hay |
-| `GET /api/results/search?numbers=22,15` | Quinielas (sin la Loto) que tienen todos los números (de 1 a 3, de 00 a 99), del más reciente al más antiguo. Incluye `total`, `from`, `to` y un máximo de 50 filas; 400 si no son válidos |
+| `GET /api/results/date/AAAA-MM-DD` | Resultados de una fecha; 404 si no hay. `draw_date` es `AAAA-MM-DD`, también en `today` |
+| `GET /api/results/search?numbers=22,15` | Quinielas (sin la Loto) que tienen todos los números (de 1 a 3, de 00 a 99), del más reciente al más antiguo. Incluye `total`, `from`, `to`, un máximo de 50 filas y lo revisado: `searched_draws` y `searched_days` (días con datos; el historial está incompleto); 400 si no son válidos |
 | `GET /api/stats/numbers?days=30` | Veces que salió cada número de 00 a 99 en las quinielas (sin la Loto) de los últimos días (de 1 a 365, 30 por defecto), con `from`, `to` y `total_draws`. No cuenta el `extra`; 400 si `days` no es válido |
 | `GET /api/results/config` | Rango de fechas permitido |
 | `GET /health`, `GET /ready` | Proceso activo y base disponible |
-| `GET /api/loto/draws` | Sorteos de la Loto guardados |
+| `GET /api/loto/draws` | Sorteos de la Loto guardados. `?limit=1` devuelve solo el último y se cachea 5 minutos en el CDN (de 1 a 9999; 400 si no es válido) |
 | `POST /api/loto/draws` | Guarda un sorteo, con `X-Loto-Key`. 409 si la fecha existe; `replace: true` lo corrige |
 | `DELETE /api/loto/draws/AAAA-MM-DD` | Elimina un sorteo, con `X-Loto-Key` |
 | `POST /api/contact` | Formulario de contacto (solo Express) |

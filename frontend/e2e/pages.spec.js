@@ -15,7 +15,7 @@ for (const url of pages) {
     });
     page.on('requestfailed', request => problems.push(`${request.url()} ${request.failure()?.errorText}`));
     await page.route('**/api/results/**', route => route.fulfill({ json: { min_date: '2026-01-01', results: [], latest_date: null } }));
-    await page.route('**/api/loto/draws', route => route.fulfill({ json: { draws: [] } }));
+    await page.route('**/api/loto/draws**', route => route.fulfill({ json: { draws: [] } }));
     const response = await page.goto(url, { waitUntil: 'networkidle' });
     expect(response.status()).toBe(missing ? 404 : 200);
     await expect(page.locator('h1')).toBeVisible();

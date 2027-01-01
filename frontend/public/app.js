@@ -1,30 +1,23 @@
 document.addEventListener('DOMContentLoaded', () => {
   const $ = id => document.getElementById(id);
-  const catalog = [
-    [1,'La Primera','La Primera Día','#0f766e','card-primera'],
-    [3,'La Suerte Dominicana','La Suerte 12:30','#7e22ce','card-suerte'],
-    [5,'Lotería Real','Quiniela Real','#b91c1c','card-real'],
-    [7,'LoteDom','Quiniela LoteDom','#b45309'],
-    [9,'Lotería Nacional','Gana Más','#1d4ed8'],[10,'La Suerte Dominicana','La Suerte 18:00','#7e22ce'],
-    [12,'Loteka','Quiniela Loteka','#c2410c','card-loteka'],
-    [13,'Lotería Nacional','Lotería Nacional','#1d4ed8','card-nacional'],
-    [15,'Leidsa','Quiniela Leidsa','#15803d','card-leidsa'],[16,'La Primera','Primera Noche','#0f766e']
-    // Loto (19) queda oculto hasta confirmar sus IDs con el proveedor.
-  ];
+  // Las tarjetas están en index.html: cada fila [data-draw-id] es un sorteo.
+  // El ID 19 del proveedor sigue sin confirmar; la tarjeta de Loto usa los datos de Mi Loto AI.
+  const drawRows = new Map([...document.querySelectorAll('[data-draw-id]')].map(row=>[row.dataset.drawId,row]));
+  const drawName = row => row.querySelector('.draw-name').textContent;
   const grid = document.querySelector('main.main-content > .row'), picker = $('fecha-picker'), error = $('global-error');
   const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   let minDate='2026-01-01', maxDate=today, lastDay=today();
   const permitted=()=>maxDate()>=minDate;
   const defaultDate=()=>permitted()?maxDate():null;
   const shift = (date, days) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); };
-  const dateText = value => { const s = String(value || ''); const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (m) return `${m[3]}/${m[2]}/${m[1]}`; const d = new Date(s); return Number.isNaN(d.valueOf()) ? '—' : new Intl.DateTimeFormat('es-DO',{timeZone:'UTC'}).format(d); };
+  /** AAAA-MM-DD a partir de ese formato o de "Fri, 01 Jan 2027 00:00:00 GMT"; '' si no es una fecha. */
+  const isoDate = value => { const s=String(value || ''); if(/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const d=new Date(s); return Number.isNaN(d.valueOf()) ? '' : d.toISOString().slice(0,10); };
+  const dateText = value => isoDate(value).split('-').reverse().join('/') || '—';
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className=cls; if (text != null) n.textContent=text; return n; };
   const num = n => /^\d{1,2}$/.test(String(n)) ? String(n).padStart(2,'0') : String(n);
   const inScope = item => {
-    if (!catalog.some(c => String(c[0]) === String(item.lottery_id) && c[2] === item.draw_name)) return false;
-    const value = String(item.draw_date || '');
-    const d = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : (Number.isNaN(Date.parse(value)) ? '' : new Date(value).toISOString().slice(0,10));
-    return d >= minDate && d <= maxDate();
+    const row=drawRows.get(String(item.lottery_id)), date=isoDate(item.draw_date);
+    return !!row && drawName(row)===item.draw_name && date>=minDate && date<=maxDate();
   };
   const longDate = date => new Intl.DateTimeFormat('es-DO',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'}).format(new Date(`${date}T12:00:00Z`));
   const clock = value => { const d=new Date(value); return Number.isNaN(d.valueOf()) ? String(value) : new Intl.DateTimeFormat('es-DO',{timeZone:'America/Santo_Domingo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(d); };
@@ -53,29 +46,44 @@ document.addEventListener('DOMContentLoaded', () => {
     if(menu.classList.contains('collapsing')) menu.addEventListener('shown.bs.collapse',close,{once:true}); else close();
   }
   document.querySelectorAll('.nav-scroll[data-target]').forEach(a=>a.addEventListener('click',e=>{ e.preventDefault(); afterMenu(()=>$(a.dataset.target)?.scrollIntoView({behavior:'smooth'})); }));
+  /** Una bola con su etiqueta visible; `spoken` la completa para lectores de pantalla. */
+  function ball(label, value, cls='loto-ball', spoken=''){
+    const li=el('li','ball-item'), tag=el('span','ball-label',label);
+    tag.append(el('span','visually-hidden',`${spoken}: `)); li.append(tag,el('span',cls,num(value)));
+    return li;
+  }
+  const ballList = items => { const list=el('ol','loto-balls'); list.setAttribute('role','list'); list.append(...items); return list; };
+  function fill(row, item, payload, date){
+    const info=el('div','draw-info'), state=item?.result_status || item?.status, numbers=Array.isArray(item?.numbers)?item.numbers:[];
+    info.append(row.querySelector('.draw-name'));
+    // Sin etiqueta: el resultado es normal. `date` solo llega si la consulta respondió.
+    const label=states[state] || (payload.refresh_status==='stale' && item?'Desactualizado':numbers.length?'':date===today()?'Aún sin publicar':'Sin información');
+    if(label) info.append(el('p','draw-status',label));
+    if(!item){ row.replaceChildren(info); return; }
+    const when=[label || isoDate(item.draw_date)!==date?`Fecha del sorteo: ${dateText(item.draw_date)}`:'',item.draw_time].filter(Boolean).join(' · ');
+    if(when) info.append(el('p','fecha-badge',when));
+    if(item.updated_at) info.append(el('p','draw-meta',`Actualización del resultado: ${item.updated_at}`));
+    const extra=item.extra==null || item.extra===''?[]:[item.extra].flat();
+    const balls=state==='deleted'?[]:[...numbers.map((n,i)=>ball(`${i+1}.º`,n,'loto-ball',' premio')),...extra.map(n=>ball('Extra',n,'loto-ball loto-ball-extra'))];
+    row.replaceChildren(info,...(balls.length?[ballList(balls)]:[]));
+  }
   function render(results, payload={}, date=null) {
     if (!grid) return;
-    const byId=new Map(results.map(item=>[String(item.lottery_id),item])); grid.replaceChildren();
-    for (const [id,operator,name,color,anchor] of catalog) {
-      const item=byId.get(String(id)), col=el('div','col-md-6'), card=el('article','lottery-card'), header=el('div','card-header-custom'), body=el('div','card-body-custom');
-      col.id=anchor || `card-draw-${id}`; col.dataset.drawId=String(id); header.style.setProperty('--gc1',color); header.style.setProperty('--gc2',color); header.append(el('span','card-name',operator));
-      body.append(el('h2','draw-name',name)); const state=item?.result_status || item?.status;
-      // Sin etiqueta: el resultado es normal. `date` solo llega si la consulta respondió.
-      const label=states[state] || (payload.refresh_status==='stale' && item?'Desactualizado':item && Array.isArray(item.numbers) && item.numbers.length?'':date===today()?'Aún sin publicar':'Sin información');
-      if(label) body.append(el('p','draw-status',label));
-      if(item){ const when=[label || dateText(item.draw_date)!==dateText(date)?`Fecha del sorteo: ${dateText(item.draw_date)}`:'',item.draw_time].filter(Boolean).join(' · ');
-        if(when) body.append(el('p','fecha-badge',when)); const balls=el('div','loto-balls');
-        if(state!=='deleted' && Array.isArray(item.numbers)) item.numbers.forEach(n=>balls.append(el('span','loto-ball',num(n))));
-        if(state!=='deleted' && item.extra!=null && item.extra!=='') (Array.isArray(item.extra)?item.extra:[item.extra]).forEach(n=>balls.append(el('span','loto-ball loto-ball-extra',num(n))));
-        body.append(balls); if(item.updated_at) body.append(el('p','draw-meta',`Actualización del resultado: ${item.updated_at}`)); }
-      card.append(header,body); col.append(card); grid.append(col);
-    }
+    const byId=new Map(results.map(item=>[String(item.lottery_id),item]));
+    drawRows.forEach((row,id)=>fill(row,byId.get(id),payload,date));
+    grid.setAttribute('aria-busy','false');
+  }
+  /** Bolas de espera en las mismas filas, para que la página no cambie de altura. */
+  function showWaiting(){
+    if(!grid) return;
+    drawRows.forEach(row=>{ const info=el('div','draw-info'); info.append(row.querySelector('.draw-name')); row.replaceChildren(info,ballList([])); });
+    grid.setAttribute('aria-busy','true');
   }
   async function fetchDate(date){ const response=await fetch(date===today()?'/api/results/today':`/api/results/date/${encodeURIComponent(date)}`,{cache:'no-store'}); if(!response.ok){const e=new Error('HTTP');e.status=response.status;throw e;} return response.json(); }
   async function load(date,silent=false){
     if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<minDate||date>maxDate()){notice('Selecciona una fecha dentro del período disponible.');return;}
     if(inFlight?.date===date)return inFlight.promise;
-    const ticket=++serial; if(error)error.hidden=true; if(!silent && displayedDate!==date && grid)grid.replaceChildren(el('p','draw-message','Cargando resultados…'));
+    const ticket=++serial; if(error)error.hidden=true; if(!silent && displayedDate!==date)showWaiting();
     const promise=(async()=>{try{const data=await fetchDate(date); if(ticket!==serial)return; displayed=Array.isArray(data.results)?data.results.filter(inScope):[];displayedDate=date;render(displayed,data,date);
       if(!displayed.length){if(date===today())notice(data.latest_date?'Todavía no tenemos resultados de hoy.':'Todavía no tenemos resultados de hoy. Vuelve a intentarlo más tarde.',data.latest_date||null);else notice('Sin información histórica para esta fecha.',null);}
       if($('interface-updated'))$('interface-updated').textContent=`Consultado a las ${new Intl.DateTimeFormat('es-DO',{timeZone:'America/Santo_Domingo',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date())}${data.last_updated?` · Última sincronización: ${clock(data.last_updated)}`:''}`;
@@ -88,13 +96,36 @@ document.addEventListener('DOMContentLoaded', () => {
   if(picker){picker.min=minDate;picker.max=maxDate();picker.value=selected||'';picker.addEventListener('change',()=>select(picker.value));}
   $('btn-hoy')?.addEventListener('click',()=>select(defaultDate())); $('btn-ayer')?.addEventListener('click',()=>select(shift(defaultDate()||minDate,-1)));
   $('btn-anterior')?.addEventListener('click',()=>select(shift(selected,-1))); $('btn-siguiente')?.addEventListener('click',()=>select(shift(selected,1)));
-  $('btn-refresh')?.addEventListener('click',()=>load(selected,true));
+  $('btn-refresh')?.addEventListener('click',()=>{ load(selected,true); loadLoto(); });
+  const two=(value,max)=>/^\d{2}$/.test(value) && Number(value)>=1 && Number(value)<=max;
+  const validLoto=d=>isoDate(d?.date)===d?.date && Array.isArray(d.numbers) && d.numbers.length===6 && d.numbers.every(n=>two(n,40)) && two(d.mas,12) && two(d.super_mas,15);
+  let latestLoto=null;
+  /** Último sorteo entre el archivo publicado y la base; con la misma fecha manda la base. */
+  async function loadLoto(){
+    const box=$('loto-ultimo'); if(!box) return;
+    const read=async(url,fromDatabase)=>{
+      try{
+        const response=await fetch(url); if(!response.ok) return;
+        const draw=((await response.json()).draws || []).filter(validLoto).reduce((a,b)=>!a || b.date>a.date?b:a,null);
+        if(!draw || (latestLoto && (draw.date<latestLoto.date || (draw.date===latestLoto.date && !fromDatabase)))) return;
+        latestLoto=draw;
+        $('loto-fecha').textContent=`${longDate(draw.date)} de ${draw.date.slice(0,4)}`;
+        $('loto-numeros').replaceChildren(...draw.numbers.map(n=>{ const li=el('li','ball-item'); li.append(el('span','loto-ball',n)); return li; }));
+        $('loto-extras').replaceChildren(ball('Más',draw.mas,'loto-ball loto-ball-extra'),ball('Súper Más',draw.super_mas,'loto-ball loto-ball-extra'));
+        box.setAttribute('aria-busy','false');
+      }catch{ /* La otra fuente basta; si fallan las dos se avisa abajo. */ }
+    };
+    await Promise.all([read('/data/loto-2026.json',false),read('/api/loto/draws?limit=1',true)]);
+    if(!latestLoto){ $('loto-fecha').textContent='No se pudo cargar el último sorteo.'; box.setAttribute('aria-busy','false'); }
+  }
+  loadLoto();
   function refreshDay(){
     if(document.hidden || !grid) return;
     const day=today();
     if(day!==lastDay){
       const follow=selected===lastDay;
       lastDay=day;
+      loadLoto();
       if(picker) picker.max=day;
       if(prior) prior.max=day;
       if($('footer-year')) $('footer-year').textContent=day.slice(0,4);
@@ -115,7 +146,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const inputs=['num1','num2','num3'].map($).filter(Boolean);
   inputs.forEach((input,i)=>input.addEventListener('input',()=>{input.value=input.value.replace(/\D/g,'').slice(0,2);if(input.value.length===2)inputs[i+1]?.focus();}));
   const searchStatus=$('busqueda-estado'), searchRows=$('consultar-resultados');
-  function searchFrom(){ if($('busqueda-desde')) $('busqueda-desde').textContent=`Busca en todos los resultados desde el ${dateText(minDate)}.`; }
+  function searchFrom(){ if($('busqueda-desde')) $('busqueda-desde').textContent=`Busca en los sorteos guardados desde el ${dateText(minDate)}.`; }
   searchFrom();
   let searches=0;
   async function search(){
@@ -129,9 +160,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if(!response.ok) throw new Error('HTTP');
       const data=await response.json();
       if(ticket!==searches) return;
-      const since=`desde el ${dateText(data.from)}`, asked=query.join(', ');
-      if(!data.total){ searchStatus.textContent=`Ningún sorteo tiene ${asked} ${since}.`; return; }
-      searchStatus.textContent=`${data.total} ${data.total===1?'sorteo tiene':'sorteos tienen'} ${asked} ${since}.${data.total>data.results.length?` Se muestran los ${data.results.length} más recientes.`:''}`;
+      const scope=`Buscamos en ${data.searched_draws} ${data.searched_draws===1?'sorteo guardado':'sorteos guardados'} de ${data.searched_days} ${data.searched_days===1?'día':'días'}. Faltan fechas.`;
+      if(!data.total){ searchStatus.textContent=`No aparece en los sorteos que tenemos guardados. ${scope}`; return; }
+      searchStatus.textContent=`${data.total} ${data.total===1?'sorteo tiene':'sorteos tienen'} ${query.join(', ')}.${data.total>data.results.length?` Se muestran los ${data.results.length} más recientes.`:''} ${scope}`;
       data.results.forEach(item=>{ const nums=item.numbers.map(num); searchRows.append(el('p','consultar-match',`${item.draw_name} · ${dateText(item.draw_date)} · ${nums.join(' - ')} · ${query.map(n=>`${n}: posición ${nums.indexOf(n)+1}`).join(', ')}`)); });
     }catch{ if(ticket===searches) searchStatus.textContent='No se pudo buscar. Inténtalo de nuevo.'; }
   }
@@ -146,8 +177,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // Las tarjetas cambian la altura de la página: se desplaza cuando ya están puestas.
     ready.then(()=>$('seccion-consultar')?.scrollIntoView({behavior:'smooth'}));
   }
-  // En móvil el botón flotante se oculta mientras el formulario está a la vista (ver styles.css).
-  if($('form-numeros') && globalThis.IntersectionObserver) new IntersectionObserver(([entry])=>$('btn-refresh')?.classList.toggle('sobre-formulario',entry.isIntersecting)).observe($('form-numeros'));
   const panel=$('stats-panel');
   async function stats(tab){
     if(!panel) return;
@@ -163,7 +192,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const data=await response.json();
       if(!data.total_draws){ target.textContent='Sin datos disponibles.'; return; }
       const rows=[...data.numbers].sort((a,b)=>(tab==='calientes'?b.count-a.count:a.count-b.count)||a.number.localeCompare(b.number)).slice(0,10);
-      target.replaceChildren(el('p','stats-period',`Del ${dateText(data.from)} al ${dateText(data.to)} · ${data.total_draws} ${data.total_draws===1?'sorteo':'sorteos'}`),
+      target.replaceChildren(el('p','stats-period',`Del ${dateText(data.from)} al ${dateText(data.to)} · ${data.total_draws} ${data.total_draws===1?'sorteo guardado':'sorteos guardados'}`),
         ...rows.map(r=>el('p','',`${r.number}: ${r.count} ${r.count===1?'vez':'veces'}`)));
     }catch{ target.textContent='No se pudieron cargar las estadísticas. Inténtalo de nuevo.'; }
   }

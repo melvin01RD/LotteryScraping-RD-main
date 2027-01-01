@@ -21,7 +21,8 @@ Node.js 24, módulos ES. En Vercel, Express también sirve los archivos estátic
 - Toda llamada a Flask usa timeout. Las rutas antiguas están en la tabla `legacyRoutes`.
 - Las rutas `/api/*` inexistentes devuelven 404 en JSON; el resto, `pageNotFound.html` con código 404.
 - El navegador nunca llama a Flask directamente.
-- La tarjeta de Loto (ID 19) está oculta: no está en `catalog` de `app.js`. Mi Loto AI no depende de ella.
+- Las tarjetas de la portada están en `index.html`; cada fila `data-draw-id` es un sorteo y `app.js` la rellena.
+- La tarjeta de Loto usa los datos de Mi Loto AI, no el ID 19, que sigue sin confirmar ni mapear.
 - La marca visible es **TuNumeroLoteriaRD**.
 
 ## Tests
