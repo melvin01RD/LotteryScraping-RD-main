@@ -4,6 +4,7 @@ from flask_cors import CORS
 import os
 import hmac
 import logging
+from urllib.parse import unquote
 import result_scope
 from result_scope import ACTIVE_DRAWS, RESULTS_COUNTRY, allowed_date, bounds, default_date
 from db import (
@@ -14,6 +15,7 @@ from db import (
     shared_connection,
     archive_and_cleanup,
 )
+from services import loto
 
 def business_date():
     return result_scope.business_date()
@@ -156,6 +158,66 @@ def results_today(local_day=None):
         return jsonify(payload)
     except Exception:
         return jsonify({"error": "database_unavailable", "date": today_str}), 503
+
+
+# ============================================================
+# ENDPOINT: Sorteos de la Loto (lectura pública, escritura con clave)
+# ============================================================
+
+def loto_write_error():
+    """None si la petición trae LOTO_ADMIN_KEY. Una clave corta equivale a no tenerla."""
+    expected = os.getenv('LOTO_ADMIN_KEY', '')
+    if len(expected) < 16:
+        return jsonify({'error': 'writes_disabled'}), 503
+    # El navegador la envía con encodeURIComponent: una cabecera no admite tildes ni ñ.
+    given = unquote(request.headers.get('X-Loto-Key', ''))
+    if not hmac.compare_digest(given.encode('utf-8'), expected.encode('utf-8')):
+        return jsonify({'error': 'unauthorized'}), 401
+    return None
+
+
+@app.route('/api/loto/draws')
+def loto_draws():
+    try:
+        return jsonify({'draws': loto.list_draws()})
+    except Exception:
+        logging.warning('loto_draws_unavailable')
+        return jsonify({'error': 'database_unavailable'}), 503
+
+
+@app.route('/api/loto/draws', methods=['POST'])
+def loto_save():
+    denied = loto_write_error()
+    if denied:
+        return denied
+    data = request.get_json(silent=True)
+    try:
+        draw = loto.parse_draw(data)
+    except loto.InvalidDraw as exc:
+        return jsonify({'error': str(exc)}), 400
+    try:
+        status, saved = loto.save_draw(draw, replace=data.get('replace') is True)
+    except Exception:
+        logging.error('loto_save_failed')
+        return jsonify({'error': 'database_unavailable'}), 503
+    return jsonify({'status': status, 'draw': saved}), {'created': 201, 'replaced': 200, 'exists': 409}[status]
+
+
+@app.route('/api/loto/draws/<day>', methods=['DELETE'])
+def loto_delete(day):
+    denied = loto_write_error()
+    if denied:
+        return denied
+    try:
+        parsed = loto.parse_date(day)
+    except loto.InvalidDraw as exc:
+        return jsonify({'error': str(exc)}), 400
+    try:
+        deleted = loto.delete_draw(parsed)
+    except Exception:
+        logging.error('loto_delete_failed')
+        return jsonify({'error': 'database_unavailable'}), 503
+    return (jsonify({'status': 'deleted'}), 200) if deleted else (jsonify({'error': 'not_found'}), 404)
 
 
 # ============================================================

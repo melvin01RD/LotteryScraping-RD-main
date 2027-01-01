@@ -29,6 +29,14 @@ beforeEach(() => {
 });
 
 describe('GET /api/results/today', () => {
+    test('conserva el estado de sincronización de Flask', async () => {
+        const payload = { ...FLASK_TODAY_OK, refresh_status: 'fresh', last_updated: '2026-09-07T12:00:00+00:00' };
+        mockGet.mockResolvedValueOnce({ data: payload });
+        const res = await request.get('/api/results/today');
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual(payload);
+    });
+
     test('Flask OK → retorna JSON con {date, source, results}', async () => {
         mockGet.mockResolvedValueOnce({ data: FLASK_TODAY_OK });
 
